@@ -115,3 +115,24 @@ export function getMyLessons() {
     { id: 'l6', startsAt: hoursFromNow(-100), minutes: 45, type: 'Car', instructorName: 'Suresh', status: 'cancelled_free' },
   ]
 }
+
+// ---------- Reschedule mock data ----------
+export function getNeedsRescheduleLesson() {
+  return {
+    id: 'l99',
+    lessonNo: 6,
+    dateLabel: 'Mon, 22 Dec',
+    timeLabel: '10:00 AM - 10:45 AM',
+    instructor: 'Ramesh Patil',
+    reason: 'Your instructor is on sick leave',
+    sameInstructorOptions: [
+      { id: 's1', dateLabel: 'Tue, 23 Dec', timeLabel: '10:00 AM - 10:45 AM' },
+      { id: 's2', dateLabel: 'Wed, 24 Dec', timeLabel: '11:15 AM - 12:00 PM' },
+      { id: 's3', dateLabel: 'Fri, 26 Dec', timeLabel: '9:00 AM - 9:45 AM' },
+    ],
+    otherInstructorOptions: [
+      { id: 'o1', instructor: 'Sunita Kulkarni', vehicle: 'Swift (MH12 AB 1234)' },
+      { id: 'o2', instructor: 'Anil Deshmukh', vehicle: 'i10 (MH12 CD 5678)' },
+    ],
+  }
+}
