@@ -136,3 +136,37 @@ export function getNeedsRescheduleLesson() {
     ],
   }
 }
+
+// ---------- Admin schedule mock data ----------
+// Times are in minutes from midnight: 540 = 9:00 AM, 600 = 10:00 AM
+export function getAdminSchedule() {
+  return [
+    {
+      id: 'i1',
+      name: 'Ramesh Patil',
+      absent: false,
+      lessons: [
+        { id: 'a1', learner: 'Aditi Joshi', start: 540, end: 585, vehicle: 'Swift (MH12 AB 1234)', status: 'booked' },
+        { id: 'a2', learner: 'Rohan Shah', start: 600, end: 645, vehicle: 'Swift (MH12 AB 1234)', status: 'booked' },
+        { id: 'a3', learner: 'Neha Kulkarni', start: 660, end: 705, vehicle: 'Swift (MH12 AB 1234)', status: 'completed' },
+      ],
+    },
+    {
+      id: 'i2',
+      name: 'Sunita Kulkarni',
+      absent: false,
+      lessons: [
+        { id: 'b1', learner: 'Vikram More', start: 540, end: 570, vehicle: 'Activa (MH12 XY 4321)', status: 'booked' },
+        { id: 'b2', learner: 'Pooja Deshpande', start: 780, end: 825, vehicle: 'i10 (MH12 CD 5678)', status: 'booked' },
+      ],
+    },
+    {
+      id: 'i3',
+      name: 'Anil Deshmukh',
+      absent: false,
+      lessons: [
+        { id: 'c1', learner: 'Sneha Pawar', start: 840, end: 885, vehicle: 'i10 (MH12 CD 5678)', status: 'booked' },
+      ],
+    },
+  ]
+}
