@@ -170,3 +170,13 @@ export function getAdminSchedule() {
     },
   ]
 }
+
+// ---------- Trial lesson mock data ----------
+export function getEnquiryForTrial() {
+  return {
+    id: 'e1',
+    name: 'Meera Iyer',
+    phone: '98765 43210',
+    interest: 'Car Learner',
+  }
+}
