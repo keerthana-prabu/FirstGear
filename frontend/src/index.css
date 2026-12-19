@@ -1,3 +1,4 @@
+
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
@@ -16,7 +17,9 @@
   --color-border: #E2E8F0;
 }
 
-body {
-  background-color: var(--color-background);
+
+body { @apply font-sans;
+  background-color: 
+var(--color-background);
   color: var(--color-ink);
 }
