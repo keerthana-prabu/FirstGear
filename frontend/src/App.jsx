@@ -40,6 +40,7 @@ const Instructors = lazy(() => import('./pages/admin/Instructors'));
 const LeaveRequests = lazy(() => import('./pages/admin/LeaveRequests'));
 const Vehicles = lazy(() => import('./pages/admin/Vehicles'));
 const AdminLicence = lazy(() => import('./pages/admin/AdminLicence'));
+const AdminPayments = lazy(() => import('./pages/admin/AdminPayments'));
 
 const InstructorHome = lazy(() => import('./pages/instructor/InstructorHome'));
 const InstructorLessons = lazy(() => import('./pages/instructor/InstructorLessons'));
@@ -89,6 +90,7 @@ export default function App() {
                 <Route path="/admin/leave-requests" element={<LeaveRequests />} />
                 <Route path="/admin/vehicles" element={<Vehicles />} />
                 <Route path="/admin/licence" element={<AdminLicence />} />
+                <Route path="/admin/payments" element={<AdminPayments />} />
               </Route>
             </Route>
 

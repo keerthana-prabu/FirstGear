@@ -32,6 +32,10 @@ export class LearnerProfile extends BaseModel {
     consent_name: { type: 'text' },
     consent_signed_at: { type: 'date' },
     signature: { type: 'file' },
+    has_licence: { type: 'bool' },
+    licence_number: { type: 'text' },
+    licence_type: { type: 'text' },
+    licence_expiry: { type: 'date' },
   };
 
   static relations = {

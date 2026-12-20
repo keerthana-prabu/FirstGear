@@ -9,7 +9,7 @@ import useLoad from '../../hooks/useLoad';
 import { currentUserName } from '../../services/authService';
 import { fetchMyProfile } from '../../services/learnerService';
 import { fetchMyEnrollment } from '../../services/enrollmentService';
-import { fetchNextLesson, fetchNeedsReschedule } from '../../services/lessonService';
+import { fetchNextLesson, fetchNeedsReschedule, fetchMyPendingReassignments } from '../../services/lessonService';
 import { fetchNotes, fetchAttempts } from '../../services/progressService';
 import { fetchLicence } from '../../services/licenceService';
 import { money, dateOnly, badgeClass } from '../../lib/bFormat';
@@ -49,10 +49,17 @@ const Card = ({ title, children }) => (
 export default function Dashboard() {
   // Fetch everything the dashboard needs in parallel
   const { data, loading, error, reload } = useLoad(async () => {
-    const [profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule] = await Promise.all([
-      fetchMyProfile(), fetchMyEnrollment(), fetchNextLesson(), fetchNotes(), fetchLicence(), fetchAttempts(), fetchNeedsReschedule(),
+    const [profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule, pendingReassignments] = await Promise.all([
+      fetchMyProfile(),
+      fetchMyEnrollment(),
+      fetchNextLesson(),
+      fetchNotes(),
+      fetchLicence(),
+      fetchAttempts(),
+      fetchNeedsReschedule(),
+      fetchMyPendingReassignments().catch(() => []),
     ]);
-    return { profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule };
+    return { profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule, pendingReassignments };
   });
 
   return (
@@ -65,7 +72,7 @@ export default function Dashboard() {
   );
 }
 
-function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule }) {
+function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule, pendingReassignments = [] }) {
   const due = enrollment ? balanceDue(enrollment) : 0;
   const skills = summariseSkills(notes);
   const status = getLicenceStatus(licence?.ll_issue_date);
@@ -73,6 +80,17 @@ function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attemp
 
   return (
     <>
+      {/* Pending instructor reassignment consent banner */}
+      {pendingReassignments.length > 0 && (
+        <div className="flex items-start gap-2 rounded-xl border border-warning bg-warning/10 p-4 text-sm text-warning">
+          <Info size={20} className="shrink-0" />
+          <p>
+            Your driving lesson instructor has been proposed for reassignment ({pendingReassignments.length} pending).{' '}
+            <Link to="/learner/my-lessons" className="font-semibold underline">Review and respond</Link>
+          </p>
+        </div>
+      )}
+
       {/* Reschedule banner */}
       {needsReschedule && (
         <div className="flex items-start gap-2 rounded-xl bg-warning/10 p-4 text-sm text-warning">
@@ -84,16 +102,27 @@ function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attemp
         </div>
       )}
 
-      {/* Verification banner */}
-      {profile?.verification_status !== 'verified' && (
+      {/* Verification banner (only for non-licence holders) */}
+      {!profile?.has_licence && profile?.verification_status !== 'verified' && (
         <div className="flex items-start gap-2 rounded-xl bg-warning/10 p-4 text-sm text-warning">
           <Info size={20} />
           <p>
             {profile
-              ? 'Your documents are not verified yet, so you cannot book lessons.'
-              : 'Complete your profile and upload your documents to start booking lessons.'}{' '}
+              ? 'Your documents are not verified yet.'
+              : 'Complete your profile and upload your documents, or mark that you already have a driving licence.'}{' '}
             <Link to="/learner/profile" className="font-semibold underline">Open profile</Link>
           </p>
+        </div>
+      )}
+
+      {profile?.has_licence && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-success/10 p-3 text-sm text-success">
+          <span>
+            Existing licence holder{profile.licence_number ? ` · ${profile.licence_number}` : ''} — ready to book 1-hour refresher or practice lessons.
+          </span>
+          <Link to="/learner/book?type=refresher" className="font-semibold underline">
+            Book practice lesson
+          </Link>
         </div>
       )}
 
@@ -103,7 +132,10 @@ function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attemp
             <div className="flex gap-3">
               <CalendarClock className="text-primary" size={20} />
               <div className="text-sm text-ink">
-                <p className="font-semibold">{dateOnly(nextLesson.date)}, {nextLesson.startTime}</p>
+                <p className="font-semibold">
+                  {dateOnly(nextLesson.date)}, {nextLesson.startTime}
+                  {nextLesson.endTime ? ` - ${nextLesson.endTime}` : ''}
+                </p>
                 <p>Instructor: {nextLesson.instructor}</p>
                 {nextLesson.vehicle && <p>Vehicle: {nextLesson.vehicle}</p>}
                 {nextLesson.pickup && <p className="text-muted">Pick-up: {nextLesson.pickup}</p>}

@@ -10,6 +10,7 @@ import { currentUserName } from '../../services/authService';
 import { fetchMyProfile, saveProfile, fileUrl } from '../../services/learnerService';
 import { friendlyError } from '../../borm/errors';
 import { inputClass, badgeClass } from '../../lib/bFormat';
+import { validateLearnerDob, parseISODate, todayIST } from '../../lib/authValidation';
 
 const MAX_MB = 5;
 const statusInfo = {
@@ -37,6 +38,10 @@ function ProfileForm({ initial }) {
   const [form, setForm] = useState({
     dob: initial?.dob ? initial.dob.slice(0, 10) : '', // "2000-01-31 00:00:00.000Z" -> "2000-01-31"
     address: initial?.address || '',
+    has_licence: Boolean(initial?.has_licence),
+    licence_number: initial?.licence_number || '',
+    licence_type: initial?.licence_type || 'LMV',
+    licence_expiry: initial?.licence_expiry ? initial.licence_expiry.slice(0, 10) : '',
   });
   const [files, setFiles] = useState({ id_proof: null, address_proof: null, photo: null });
   const [errors, setErrors] = useState({});
@@ -61,18 +66,42 @@ function ProfileForm({ initial }) {
   async function submit(e) {
     e.preventDefault();
     const found = {};
-    if (!form.dob) found.dob = 'Enter your date of birth';
-    if (form.address.trim().length < 5) found.address = 'Enter your address';
-    // A document counts as done if it is already uploaded OR a new file was chosen
-    for (const [key] of docs) {
-      if (!files[key] && !profile?.[key]) found[key] = 'Please upload this document';
+    if (!form.has_licence || form.dob) {
+      const dobCheck = validateLearnerDob(form.dob, new Date(), { required: !form.has_licence });
+      if (!dobCheck.ok) found.dob = dobCheck.message;
+    }
+    if (form.has_licence) {
+      if (form.licence_number.trim().length < 4) {
+        found.licence_number = 'Enter your valid driving licence number';
+      }
+      const exp = parseISODate(form.licence_expiry);
+      if (!exp) {
+        found.licence_expiry = 'Enter your driving licence expiry date';
+      } else if (exp.date < todayIST()) {
+        found.licence_expiry = 'Your driving licence has expired';
+      }
+    }
+    if (!form.has_licence) {
+      if (form.address.trim().length < 5) found.address = 'Enter your address';
+      // A document counts as done if it is already uploaded OR a new file was chosen
+      for (const [key] of docs) {
+        if (!files[key] && !profile?.[key]) found[key] = 'Please upload this document';
+      }
     }
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
     setStatus('saving');
     try {
-      const saved = await saveProfile(profile, { dob: form.dob, address: form.address.trim(), files });
+      const saved = await saveProfile(profile, {
+        dob: form.dob,
+        address: form.address.trim(),
+        files,
+        has_licence: form.has_licence,
+        licence_number: form.has_licence ? form.licence_number.trim() : '',
+        licence_type: form.has_licence ? form.licence_type : '',
+        licence_expiry: form.has_licence ? form.licence_expiry : '',
+      });
       setProfile(saved);
       setFiles({ id_proof: null, address_proof: null, photo: null });
       setStatus('saved');
@@ -98,6 +127,61 @@ function ProfileForm({ initial }) {
       )}
 
       <p className="text-ink">{currentUserName()}</p>
+
+      <div className="space-y-2 rounded-xl border border-border bg-surface p-4">
+        <p className="text-sm font-semibold text-ink">Driving licence status</p>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <input
+            type="radio"
+            name="profileHasLicence"
+            checked={!form.has_licence}
+            onChange={() => setForm({ ...form, has_licence: false })}
+          />
+          I do not have a driving licence
+        </label>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <input
+            type="radio"
+            name="profileHasLicence"
+            checked={form.has_licence}
+            onChange={() => setForm({ ...form, has_licence: true })}
+          />
+          I already have a driving licence
+        </label>
+
+        {form.has_licence && (
+          <div className="mt-2 space-y-3 border-t border-border pt-3">
+            <p className="text-xs text-muted">
+              As an existing licence holder, you can book 1-hour refresher and practice lessons directly without completing the new-learner KYC/LL process.
+            </p>
+            <Field label="Licence number" error={errors.licence_number}>
+              <input
+                className={inputClass}
+                placeholder="e.g. MH12 20200012345"
+                value={form.licence_number}
+                onChange={set('licence_number')}
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Licence class">
+                <select className={inputClass} value={form.licence_type} onChange={set('licence_type')}>
+                  <option value="LMV">LMV (Car)</option>
+                  <option value="MCWG">MCWG (Two-wheeler)</option>
+                  <option value="LMV + MCWG">Car &amp; Two-wheeler</option>
+                </select>
+              </Field>
+              <Field label="Expiry date" error={errors.licence_expiry}>
+                <input
+                  type="date"
+                  className={inputClass}
+                  value={form.licence_expiry}
+                  onChange={set('licence_expiry')}
+                />
+              </Field>
+            </div>
+          </div>
+        )}
+      </div>
 
       <Field label="Date of birth" error={errors.dob}>
         <input type="date" className={inputClass} value={form.dob} onChange={set('dob')} />
@@ -129,7 +213,11 @@ function ProfileForm({ initial }) {
         </Field>
       ))}
 
-      {status === 'saved' && <p className="text-sm text-success">Saved. The school will verify your documents.</p>}
+      {status === 'saved' && (
+        <p className="text-sm text-success">
+          {form.has_licence ? 'Profile and licence details saved.' : 'Saved. The school will verify your documents.'}
+        </p>
+      )}
       {status === 'error' && <p className="text-sm text-danger">{saveError}</p>}
 
       <button
@@ -137,7 +225,11 @@ function ProfileForm({ initial }) {
         disabled={status === 'saving'}
         className="w-full rounded-lg bg-primary py-3 font-medium text-white hover:bg-primary-dark disabled:opacity-50"
       >
-        {status === 'saving' ? 'Saving...' : 'Save and submit for verification'}
+        {status === 'saving'
+          ? 'Saving...'
+          : form.has_licence
+            ? 'Save profile & licence details'
+            : 'Save and submit for verification'}
       </button>
     </form>
   );

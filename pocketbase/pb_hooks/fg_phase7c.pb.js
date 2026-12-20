@@ -13,6 +13,7 @@ routerAdd('POST', '/api/fg/reassign-lesson', (e) => {
   }
 
   const { validateReassignRequest } = require(`${__hooks}/lib/phase7c.js`);
+  const { acquireSlotLocks } = require(`${__hooks}/lib/slotLock.js`);
   const body = e.requestInfo().body || {};
   const lessonId = String(body.lesson || '').trim();
   if (!lessonId) throw new BadRequestError('Missing lesson id.');
@@ -29,8 +30,30 @@ routerAdd('POST', '/api/fg/reassign-lesson', (e) => {
       throw new NotFoundError('Lesson not found.');
     }
 
+    const reqInstIdLock = String(body.instructor || '').trim();
+    const lockDate = String(body.date || lessonRec.get('date') || '').trim();
+    if (lockDate) {
+      acquireSlotLocks(
+        txApp,
+        reqInstIdLock ? [`inst:${reqInstIdLock}:${lockDate}`, `day:${lockDate}`] : [`day:${lockDate}`],
+      );
+    }
+
     prevInstructor = lessonRec.get('instructor');
     prevVehicle = lessonRec.get('vehicle');
+
+    // NEVER silently change the instructor of an already-booked lesson with a learner.
+    const reqInstCheck = String(body.instructor || '').trim();
+    if (
+      lessonRec.get('status') === 'booked' &&
+      lessonRec.get('learner') &&
+      reqInstCheck &&
+      reqInstCheck !== prevInstructor
+    ) {
+      throw new BadRequestError(
+        'Booked lessons require learner consent before changing instructor. Please submit a reassignment request.',
+      );
+    }
 
     let requiredVehicleType = '';
     const enrollmentId = lessonRec.get('enrollment');
@@ -80,6 +103,7 @@ routerAdd('POST', '/api/fg/reassign-lesson', (e) => {
       end_time: l.get('end_time'),
       instructor: l.get('instructor'),
       vehicle: l.get('vehicle'),
+      learner: l.get('learner'),
       status: l.get('status'),
     }));
 
@@ -101,6 +125,7 @@ routerAdd('POST', '/api/fg/reassign-lesson', (e) => {
         status: lessonRec.get('status'),
         instructor: prevInstructor,
         vehicle: prevVehicle,
+        learner: lessonRec.get('learner'),
       },
       body,
       instructor: instRec
@@ -254,9 +279,13 @@ routerAdd('GET', '/api/fg/my-lessons', (e) => {
         end_time: l.get('end_time'),
         status: l.get('status'),
         lesson_no: l.get('lesson_no'),
+        lesson_type: l.get('lesson_type'),
         instructor: instId,
         pickup: l.get('pickup'),
         pickup_address: l.get('pickup_address'),
+        completion_note: l.get('completion_note'),
+        completed_at: l.get('completed_at'),
+        rescheduled_from: l.get('rescheduled_from'),
       },
       { instructorName, vehicleLabel, course },
     );

@@ -18,6 +18,7 @@ describe('navConfig', () => {
       '/admin/instructors',
       '/admin/leave-requests',
       '/admin/vehicles',
+      '/admin/payments',
       '/admin/licence',
     ]);
     assert.deepEqual(getNavItems(ROLES.instructor), [

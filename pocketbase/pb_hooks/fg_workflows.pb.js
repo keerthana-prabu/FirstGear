@@ -7,12 +7,25 @@
 
 // ---------- 1. POST /api/fg/book-lesson ----------
 routerAdd('POST', '/api/fg/book-lesson', (e) => {
-  const { todayIST, nowInIST, toMinutes, toHHMM, findFreeCombos } = require(`${__hooks}/lib/schedule.js`);
+  const { ONE_HOUR_MINUTES, todayIST, nowInIST, toMinutes, toHHMM, overlaps, findFreeCombos } = require(`${__hooks}/lib/schedule.js`);
   const { remainingLessons, nextLessonNo } = require(`${__hooks}/lib/workflows.js`);
+  const { computeGst, isValidPaymentMethod } = require(`${__hooks}/lib/security.js`);
+  const { allocateInvoiceNo } = require(`${__hooks}/lib/invoice.js`);
+  const { INSTRUCTOR_OVERLAP_MESSAGE, isRefresherCourse, checkRefresherEligibility } = require(`${__hooks}/lib/validation.js`);
+  const { acquireSlotLocks } = require(`${__hooks}/lib/slotLock.js`);
 
   const info = e.requestInfo();
   const body = info.body || {};
   const enrollmentId = String(body.enrollment || '').trim();
+  const lessonTypeRaw = String(body.lesson_type || 'regular').trim();
+  const lessonType = ['regular', 'refresher', 'practice'].includes(lessonTypeRaw) ? lessonTypeRaw : 'regular';
+  const requestedVehicleType = String(body.vehicle_type || '').trim();
+  const hasLicenceFlag = body.has_licence === true || body.has_licence === 'true';
+  const licenceNumber = String(body.licence_number || '').trim();
+  const licenceType = String(body.licence_type || '').trim();
+  const licenceExpiry = String(body.licence_expiry || '').trim();
+  const paymentMethod = String(body.payment_method || '').trim();
+
   const date = String(body.date || '').trim();
   const startTime = String(body.start_time || '').trim();
   const gender = String(body.gender || 'any').trim();
@@ -21,7 +34,6 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
   const pickup = Boolean(body.pickup);
   const pickupAddress = String(body.pickup_address || '').trim();
 
-  if (!enrollmentId) throw new BadRequestError('Missing enrollment.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestError('Date must be in YYYY-MM-DD format.');
   if (!/^\d{2}:\d{2}$/.test(startTime)) throw new BadRequestError('start_time must be in HH:MM format.');
   if (gender !== 'any' && gender !== 'male' && gender !== 'female') {
@@ -38,22 +50,102 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
   const callerId = e.auth ? e.auth.id : '';
   const callerRole = e.auth ? e.auth.get('role') : '';
 
-  let enrollment;
-  try {
-    enrollment = e.app.findRecordById('enrollments', enrollmentId);
-  } catch {
-    throw new NotFoundError('Enrollment not found.');
-  }
-  if (callerRole !== 'admin' && enrollment.get('learner') !== callerId) {
-    throw new ForbiddenError('You do not have access to this enrollment.');
-  }
-  if (enrollment.get('status') !== 'active') {
-    throw new BadRequestError('Your enrolment is not active yet.');
+  const isStandaloneRefresher = !enrollmentId && (lessonType === 'refresher' || lessonType === 'practice');
+
+  let enrollment = null;
+  let learnerId = callerId;
+  let vehicleType = requestedVehicleType;
+
+  if (enrollmentId) {
+    try {
+      enrollment = e.app.findRecordById('enrollments', enrollmentId);
+    } catch {
+      throw new NotFoundError('Enrollment not found.');
+    }
+    if (callerRole !== 'admin' && enrollment.get('learner') !== callerId) {
+      throw new ForbiddenError('You do not have access to this enrollment.');
+    }
+    if (enrollment.get('status') !== 'active') {
+      throw new BadRequestError('Your enrolment is not active yet.');
+    }
+    learnerId = enrollment.get('learner');
+    const course = e.app.findRecordById('courses', enrollment.get('course'));
+    vehicleType = course.get('vehicle_type');
+    if (
+      callerRole !== 'admin' &&
+      isRefresherCourse({ name: course.get('name'), price_type: course.get('price_type') })
+    ) {
+      const profiles = e.app.findRecordsByFilter('learner_profiles', 'user = {:user}', '', 1, 0, { user: learnerId });
+      const licences = e.app.findRecordsByFilter('licence_records', 'learner = {:user}', '-created', 1, 0, { user: learnerId });
+      const profileRec = profiles[0] || null;
+      const licenceRec = licences[0] || null;
+      const refCheck = checkRefresherEligibility({
+        profile: profileRec
+          ? {
+              has_licence: Boolean(profileRec.get('has_licence')),
+              licence_number: profileRec.get('licence_number'),
+              licence_expiry: profileRec.get('licence_expiry'),
+            }
+          : null,
+        licenceRecord: licenceRec ? { test_result: licenceRec.get('test_result') } : null,
+        candidateLicence: hasLicenceFlag
+          ? { has_licence: true, licence_number: licenceNumber, licence_expiry: licenceExpiry }
+          : null,
+        referenceDate: new Date(),
+      });
+      if (!refCheck.ok) {
+        throw new ForbiddenError(refCheck.message);
+      }
+    }
+  } else if (isStandaloneRefresher) {
+    if (vehicleType !== 'car' && vehicleType !== 'scooter') {
+      vehicleType = 'car';
+    }
+    // Strictly verify actual valid (unexpired) driving licence — never trust a bare checkbox!
+    const existingProfiles = e.app.findRecordsByFilter(
+      'learner_profiles',
+      'user = {:user}',
+      '',
+      1,
+      0,
+      { user: learnerId },
+    );
+    const existingLicences = e.app.findRecordsByFilter(
+      'licence_records',
+      'learner = {:user}',
+      '-created',
+      1,
+      0,
+      { user: learnerId },
+    );
+    const profileRec = existingProfiles[0] || null;
+    const licenceRec = existingLicences[0] || null;
+    const refCheck = checkRefresherEligibility({
+      profile: profileRec
+        ? {
+            has_licence: Boolean(profileRec.get('has_licence')),
+            licence_number: profileRec.get('licence_number'),
+            licence_expiry: profileRec.get('licence_expiry'),
+          }
+        : null,
+      licenceRecord: licenceRec ? { test_result: licenceRec.get('test_result') } : null,
+      candidateLicence: hasLicenceFlag
+        ? { has_licence: true, licence_number: licenceNumber, licence_expiry: licenceExpiry }
+        : null,
+      referenceDate: new Date(),
+    });
+    if (!refCheck.ok) {
+      throw new ForbiddenError(refCheck.message);
+    }
+    if (paymentMethod && !isValidPaymentMethod(paymentMethod)) {
+      throw new BadRequestError('Payment method must be upi, card, or cash.');
+    }
+  } else {
+    throw new BadRequestError('Missing enrollment.');
   }
 
-  const course = e.app.findRecordById('courses', enrollment.get('course'));
-  const vehicleType = course.get('vehicle_type');
-  const lessonMinutes = Number(course.get('lesson_minutes'));
+  // Every driving lesson is strictly 1 hour (60 minutes).
+  const lessonMinutes = ONE_HOUR_MINUTES;
   const isCar = vehicleType === 'car';
 
   if (pickup && !isCar) {
@@ -68,15 +160,46 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
   const endTime = toHHMM(startMins + lessonMinutes);
 
   let created;
+  let paymentCreated = null;
   e.app.runInTransaction((txApp) => {
-    const enrLessonsRaw = txApp.findRecordsByFilter('lessons', 'enrollment = {:enr}', '', 1000, 0, { enr: enrollment.id });
-    const enrLessons = enrLessonsRaw.map((l) => ({ id: l.id, status: l.get('status') }));
-    const enrObj = {
-      lessons_total: Number(enrollment.get('lessons_total')),
-      extra_lessons: Number(enrollment.get('extra_lessons')),
-    };
-    if (remainingLessons(enrObj, enrLessons) <= 0) {
-      throw new BadRequestError('You have no lessons left. Please buy extra lessons.');
+    // Serialize concurrent booking requests for this instructor/date (and global day lock when auto-assigning)
+    // BEFORE reading existing `lessons`, preventing race-condition double bookings.
+    const lockKeys = requestedInstructor
+      ? [`inst:${requestedInstructor}:${date}`, `day:${date}`]
+      : [`day:${date}`];
+    acquireSlotLocks(txApp, lockKeys);
+
+    let enrLessons = [];
+    if (enrollment) {
+      const enrLessonsRaw = txApp.findRecordsByFilter('lessons', 'enrollment = {:enr}', '', 1000, 0, { enr: enrollment.id });
+      enrLessons = enrLessonsRaw.map((l) => ({ id: l.id, status: l.get('status') }));
+      const enrObj = {
+        lessons_total: Number(enrollment.get('lessons_total')),
+        extra_lessons: Number(enrollment.get('extra_lessons')),
+      };
+      if (remainingLessons(enrObj, enrLessons) <= 0) {
+        throw new BadRequestError('You have no lessons left. Please buy extra lessons.');
+      }
+    }
+
+    // Preserve existing licence holder information in learner_profiles when supplied.
+    if (hasLicenceFlag && learnerId) {
+      const profiles = txApp.findRecordsByFilter('learner_profiles', 'user = {:user}', '', 1, 0, { user: learnerId });
+      let prof;
+      if (profiles.length > 0) {
+        prof = profiles[0];
+      } else {
+        const profCol = txApp.findCollectionByNameOrId('learner_profiles');
+        prof = new Record(profCol);
+        prof.set('user', learnerId);
+        prof.set('verification_status', 'pending');
+        prof.set('stage', 'documents_pending');
+      }
+      prof.set('has_licence', true);
+      if (licenceNumber) prof.set('licence_number', licenceNumber);
+      if (licenceType) prof.set('licence_type', licenceType);
+      if (licenceExpiry) prof.set('licence_expiry', licenceExpiry);
+      txApp.save(prof);
     }
 
     const rawInstructors = txApp.findRecordsByFilter('instructors', 'active = true', '', 500, 0);
@@ -121,6 +244,7 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
       end_time: l.get('end_time'),
       instructor: l.get('instructor'),
       vehicle: l.get('vehicle'),
+      learner: l.get('learner'),
       status: l.get('status'),
     }));
 
@@ -133,12 +257,36 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
       status: lv.get('status'),
     }));
 
+    // Check explicit learner overlap first for a crystal-clear error message.
+    const learnerHasOverlap = dayLessons.some(
+      (l) => l.learner === learnerId && overlaps(startMins, startMins + lessonMinutes, toMinutes(l.start_time), toMinutes(l.end_time)),
+    );
+    if (learnerHasOverlap) {
+      const msg = 'You already have a lesson overlapping this time.';
+      throw new BadRequestError(msg, { slot: new ValidationError('slot_taken', msg) });
+    }
+
+    // Explicit instructor overlap check so callers always get the exact required message.
+    if (requestedInstructor) {
+      const instructorHasOverlap = dayLessons.some(
+        (l) =>
+          l.instructor === requestedInstructor &&
+          overlaps(startMins, startMins + lessonMinutes, toMinutes(l.start_time), toMinutes(l.end_time)),
+      );
+      if (instructorHasOverlap) {
+        throw new BadRequestError(INSTRUCTOR_OVERLAP_MESSAGE, {
+          slot: new ValidationError('slot_taken', INSTRUCTOR_OVERLAP_MESSAGE),
+        });
+      }
+    }
+
     const combos = findFreeCombos({
       date,
       startTime,
       lessonMinutes,
       vehicleType,
       genderPreference: gender,
+      learnerId,
       instructors,
       vehicles,
       lessons: dayLessons,
@@ -150,32 +298,92 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
     if (requestedInstructor && requestedVehicle) {
       chosen = combos.find((c) => c.instructorId === requestedInstructor && c.vehicleId === requestedVehicle) || null;
       if (!chosen) {
-        const msg = 'This slot was just taken. Please choose another.';
+        const vehConflict = dayLessons.some(
+          (l) =>
+            l.vehicle === requestedVehicle &&
+            overlaps(startMins, startMins + lessonMinutes, toMinutes(l.start_time), toMinutes(l.end_time)),
+        );
+        const msg = vehConflict
+          ? 'This vehicle is already booked during the selected time. Please choose another time.'
+          : INSTRUCTOR_OVERLAP_MESSAGE;
         throw new BadRequestError(msg, { slot: new ValidationError('slot_taken', msg) });
       }
     } else if (combos.length > 0) {
       chosen = combos[0];
     } else {
-      const msg = 'This slot was just taken. Please choose another.';
-      throw new BadRequestError(msg, { slot: new ValidationError('slot_taken', msg) });
+      throw new BadRequestError(INSTRUCTOR_OVERLAP_MESSAGE, {
+        slot: new ValidationError('slot_taken', INSTRUCTOR_OVERLAP_MESSAGE),
+      });
     }
 
     const col = txApp.findCollectionByNameOrId('lessons');
     const rec = new Record(col);
-    rec.set('enrollment', enrollment.id);
-    rec.set('learner', enrollment.get('learner'));
+    if (enrollment) {
+      rec.set('enrollment', enrollment.id);
+    }
+    rec.set('learner', learnerId);
     rec.set('is_trial', false);
+    rec.set('lesson_type', lessonType);
     rec.set('instructor', chosen.instructorId);
     rec.set('vehicle', chosen.vehicleId);
     rec.set('date', date);
     rec.set('start_time', startTime);
     rec.set('end_time', endTime);
-    rec.set('lesson_no', nextLessonNo(enrLessons));
+    rec.set('lesson_no', enrollment ? nextLessonNo(enrLessons) : 1);
     rec.set('status', 'booked');
     rec.set('pickup', pickup);
     rec.set('pickup_address', pickup ? pickupAddress : '');
     txApp.save(rec);
     created = rec;
+
+    // For standalone refresher/practice lessons with a payment method, record a payment row.
+    if (isStandaloneRefresher && paymentMethod) {
+      let refresherPrice = 700;
+      try {
+        const refCourses = txApp.findRecordsByFilter('courses', 'price_type = "per_lesson"', '', 1, 0);
+        if (refCourses.length > 0 && Number(refCourses[0].get('price')) > 0) {
+          refresherPrice = Number(refCourses[0].get('price'));
+        }
+      } catch {
+        refresherPrice = 700;
+      }
+      const isCash = paymentMethod === 'cash';
+      const nowIso = new Date().toISOString();
+      const invoiceNo = allocateInvoiceNo(txApp, Record, new Date(), __hooks);
+      const payCol = txApp.findCollectionByNameOrId('payments');
+      const payRec = new Record(payCol);
+      payRec.set('learner', learnerId);
+      payRec.set('amount', refresherPrice);
+      payRec.set('method', paymentMethod);
+      payRec.set('type', 'refresher');
+      payRec.set('status', isCash ? 'pending' : 'paid');
+      payRec.set('gst_amount', computeGst(refresherPrice));
+      payRec.set('govt_fee', 0);
+      payRec.set('invoice_no', invoiceNo);
+      payRec.set('paid_at', isCash ? '' : nowIso);
+      payRec.set('confirmed_at', isCash ? '' : nowIso);
+      txApp.save(payRec);
+      paymentCreated = {
+        id: payRec.id,
+        amount: refresherPrice,
+        method: paymentMethod,
+        status: payRec.get('status'),
+        invoice_no: invoiceNo,
+      };
+      if (isCash) {
+        const admins = txApp.findRecordsByFilter('users', 'role = "admin"', '', 50, 0);
+        const notifCol = txApp.findCollectionByNameOrId('notifications');
+        for (const admin of admins) {
+          const n = new Record(notifCol);
+          n.set('user', admin.id);
+          n.set('title', 'Pending cash payment');
+          n.set('body', `${e.auth.get('name') || 'A learner'} booked a refresher lesson with cash payment ₹${refresherPrice} (${invoiceNo}).`);
+          n.set('read', false);
+          n.set('link', '/admin/payments');
+          txApp.save(n);
+        }
+      }
+    }
   });
 
   return e.json(200, {
@@ -188,10 +396,12 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
     start_time: created.get('start_time'),
     end_time: created.get('end_time'),
     lesson_no: created.get('lesson_no'),
+    lesson_type: created.get('lesson_type'),
     status: created.get('status'),
     is_trial: created.get('is_trial'),
     pickup: created.get('pickup'),
     pickup_address: created.get('pickup_address'),
+    payment: paymentCreated,
   });
 }, $apis.requireAuth());
 
@@ -285,7 +495,10 @@ routerAdd('POST', '/api/fg/cancel-lesson', (e) => {
 
 // ---------- 3. POST /api/fg/reschedule-lesson ----------
 routerAdd('POST', '/api/fg/reschedule-lesson', (e) => {
-  const { todayIST, nowInIST, toMinutes, toHHMM, findFreeCombos } = require(`${__hooks}/lib/schedule.js`);
+  const { ONE_HOUR_MINUTES, todayIST, nowInIST, toMinutes, toHHMM, overlaps, findFreeCombos } = require(`${__hooks}/lib/schedule.js`);
+  const { hasLessonStarted } = require(`${__hooks}/lib/workflows.js`);
+  const { INSTRUCTOR_OVERLAP_MESSAGE, isRefresherCourse, checkRefresherEligibility } = require(`${__hooks}/lib/validation.js`);
+  const { acquireSlotLocks } = require(`${__hooks}/lib/slotLock.js`);
 
   const body = e.requestInfo().body || {};
   const lessonId = String(body.lesson || '').trim();
@@ -317,17 +530,72 @@ routerAdd('POST', '/api/fg/reschedule-lesson', (e) => {
   if (callerRole !== 'admin' && lesson.get('learner') !== callerId) {
     throw new ForbiddenError('You cannot reschedule this lesson.');
   }
-  if (lesson.get('status') !== 'needs_reschedule') {
-    throw new BadRequestError('Only lessons marked needs reschedule can be rescheduled.');
+  const currentStatus = lesson.get('status');
+  if (currentStatus !== 'needs_reschedule' && currentStatus !== 'booked') {
+    throw new BadRequestError('Only booked or needs-reschedule lessons can be rescheduled.');
+  }
+  if (currentStatus === 'booked' && hasLessonStarted({ date: lesson.get('date'), start_time: lesson.get('start_time') })) {
+    throw new BadRequestError('Cannot reschedule a lesson that has already started.');
   }
 
-  const enrollment = e.app.findRecordById('enrollments', lesson.get('enrollment'));
-  const course = e.app.findRecordById('courses', enrollment.get('course'));
-  const vehicleType = course.get('vehicle_type');
-  const lessonMinutes = Number(course.get('lesson_minutes'));
-  const endTime = toHHMM(toMinutes(startTime) + lessonMinutes);
+  let vehicleType = 'car';
+  let isRefresher = lesson.get('lesson_type') === 'refresher';
+  const enrollmentId = lesson.get('enrollment');
+  if (enrollmentId) {
+    try {
+      const enrollment = e.app.findRecordById('enrollments', enrollmentId);
+      const course = e.app.findRecordById('courses', enrollment.get('course'));
+      vehicleType = course.get('vehicle_type') || 'car';
+      if (isRefresherCourse({ name: course.get('name'), price_type: course.get('price_type') })) {
+        isRefresher = true;
+      }
+    } catch {
+      vehicleType = 'car';
+    }
+  } else if (lesson.get('vehicle')) {
+    try {
+      vehicleType = e.app.findRecordById('vehicles', lesson.get('vehicle')).get('type') || 'car';
+    } catch {
+      vehicleType = 'car';
+    }
+  }
+
+  // Enforce valid driving licence for rescheduling Refresher lessons.
+  if (callerRole !== 'admin' && isRefresher) {
+    const uid = lesson.get('learner') || callerId;
+    const profiles = uid ? e.app.findRecordsByFilter('learner_profiles', 'user = {:u}', '', 1, 0, { u: uid }) : [];
+    const licences = uid ? e.app.findRecordsByFilter('licence_records', 'learner = {:u}', '-created', 1, 0, { u: uid }) : [];
+    const profileRec = profiles[0] || null;
+    const licenceRec = licences[0] || null;
+    const refCheck = checkRefresherEligibility({
+      profile: profileRec
+        ? {
+            has_licence: Boolean(profileRec.get('has_licence')),
+            licence_number: profileRec.get('licence_number'),
+            licence_expiry: profileRec.get('licence_expiry'),
+          }
+        : null,
+      licenceRecord: licenceRec ? { test_result: licenceRec.get('test_result') } : null,
+      referenceDate: new Date(),
+    });
+    if (!refCheck.ok) {
+      throw new ForbiddenError(refCheck.message);
+    }
+  }
+
+  // Always enforce the 60-minute (1 hour) duration rule on reschedule.
+  const lessonMinutes = ONE_HOUR_MINUTES;
+  const startMins = toMinutes(startTime);
+  if (isNaN(startMins)) throw new BadRequestError('Invalid start_time.');
+  const endTime = toHHMM(startMins + lessonMinutes);
+  const previousSlot = `${lesson.get('date')} ${lesson.get('start_time')}`;
 
   e.app.runInTransaction((txApp) => {
+    const lockKeys = requestedInstructor
+      ? [`inst:${requestedInstructor}:${date}`, `day:${date}`]
+      : [`day:${date}`];
+    acquireSlotLocks(txApp, lockKeys);
+
     const rawInstructors = txApp.findRecordsByFilter('instructors', 'active = true', '', 500, 0);
     const instructors = rawInstructors.map((inst) => {
       let name = 'Instructor';
@@ -370,6 +638,7 @@ routerAdd('POST', '/api/fg/reschedule-lesson', (e) => {
       end_time: l.get('end_time'),
       instructor: l.get('instructor'),
       vehicle: l.get('vehicle'),
+      learner: l.get('learner'),
       status: l.get('status'),
     }));
 
@@ -382,12 +651,29 @@ routerAdd('POST', '/api/fg/reschedule-lesson', (e) => {
       status: lv.get('status'),
     }));
 
+    // Explicit instructor overlap check when rescheduling into an occupied slot.
+    if (requestedInstructor) {
+      const instOverlap = dayLessons.some(
+        (l) =>
+          l.id !== lesson.id &&
+          l.instructor === requestedInstructor &&
+          overlaps(startMins, startMins + lessonMinutes, toMinutes(l.start_time), toMinutes(l.end_time)),
+      );
+      if (instOverlap) {
+        throw new BadRequestError(INSTRUCTOR_OVERLAP_MESSAGE, {
+          slot: new ValidationError('slot_taken', INSTRUCTOR_OVERLAP_MESSAGE),
+        });
+      }
+    }
+
     const combos = findFreeCombos({
       date,
       startTime,
       lessonMinutes,
       vehicleType,
       instructorId: requestedInstructor || '',
+      learnerId: lesson.get('learner') || '',
+      excludeLessonId: lesson.id,
       instructors,
       vehicles,
       lessons: dayLessons,
@@ -402,8 +688,9 @@ routerAdd('POST', '/api/fg/reschedule-lesson', (e) => {
       chosen = combos[0];
     }
     if (!chosen) {
-      const msg = 'This slot was just taken. Please choose another.';
-      throw new BadRequestError(msg, { slot: new ValidationError('slot_taken', msg) });
+      throw new BadRequestError(INSTRUCTOR_OVERLAP_MESSAGE, {
+        slot: new ValidationError('slot_taken', INSTRUCTOR_OVERLAP_MESSAGE),
+      });
     }
 
     lesson.set('date', date);
@@ -412,6 +699,8 @@ routerAdd('POST', '/api/fg/reschedule-lesson', (e) => {
     lesson.set('instructor', chosen.instructorId);
     lesson.set('vehicle', chosen.vehicleId);
     lesson.set('status', 'booked');
+    lesson.set('rescheduled_at', new Date().toISOString());
+    lesson.set('rescheduled_from', previousSlot);
     txApp.save(lesson);
   });
 
@@ -423,6 +712,8 @@ routerAdd('POST', '/api/fg/reschedule-lesson', (e) => {
     instructor: lesson.get('instructor'),
     vehicle: lesson.get('vehicle'),
     status: lesson.get('status'),
+    rescheduled_from: lesson.get('rescheduled_from'),
+    rescheduled_at: lesson.get('rescheduled_at'),
   });
 }, $apis.requireAuth());
 
@@ -652,7 +943,9 @@ routerAdd('POST', '/api/fg/leave-decision', (e) => {
 
 // ---------- 6. POST /api/fg/book-trial (admin only) ----------
 routerAdd('POST', '/api/fg/book-trial', (e) => {
-  const { todayIST, nowInIST, toMinutes, toHHMM, findFreeCombos } = require(`${__hooks}/lib/schedule.js`);
+  const { ONE_HOUR_MINUTES, todayIST, nowInIST, toMinutes, toHHMM, findFreeCombos } = require(`${__hooks}/lib/schedule.js`);
+  const { acquireSlotLocks } = require(`${__hooks}/lib/slotLock.js`);
+  const { INSTRUCTOR_OVERLAP_MESSAGE } = require(`${__hooks}/lib/validation.js`);
 
   if (!e.auth || e.auth.get('role') !== 'admin') {
     throw new ForbiddenError('Admin access required.');
@@ -695,11 +988,13 @@ routerAdd('POST', '/api/fg/book-trial', (e) => {
     throw new NotFoundError('Enquiry not found.');
   }
 
-  const lessonMinutes = vehicleType === 'car' ? 45 : 30;
+  // Every driving lesson (including trials) is 1 hour (60 minutes).
+  const lessonMinutes = ONE_HOUR_MINUTES;
   const endTime = toHHMM(toMinutes(startTime) + lessonMinutes);
 
   let created;
   e.app.runInTransaction((txApp) => {
+    acquireSlotLocks(txApp, requestedInstructor ? [`inst:${requestedInstructor}:${date}`, `day:${date}`] : [`day:${date}`]);
     const rawInstructors = txApp.findRecordsByFilter('instructors', 'active = true', '', 500, 0);
     const instructors = rawInstructors.map((inst) => {
       let name = 'Instructor';
@@ -773,14 +1068,16 @@ routerAdd('POST', '/api/fg/book-trial', (e) => {
       chosen = combos[0];
     }
     if (!chosen) {
-      const msg = 'This slot was just taken. Please choose another.';
-      throw new BadRequestError(msg, { slot: new ValidationError('slot_taken', msg) });
+      throw new BadRequestError(INSTRUCTOR_OVERLAP_MESSAGE, {
+        slot: new ValidationError('slot_taken', INSTRUCTOR_OVERLAP_MESSAGE),
+      });
     }
 
     const col = txApp.findCollectionByNameOrId('lessons');
     created = new Record(col);
     created.set('enquiry', enquiry.id);
     created.set('is_trial', true);
+    created.set('lesson_type', 'trial');
     created.set('instructor', chosen.instructorId);
     created.set('vehicle', chosen.vehicleId);
     created.set('date', date);
@@ -816,6 +1113,7 @@ routerAdd('POST', '/api/fg/complete-lesson', (e) => {
   const lessonId = String(body.lesson || '').trim();
   const outcome = String(body.outcome || '').trim();
   const note = body.note || null;
+  const completionNote = String(body.completion_note || (note && note.remark) || '').trim();
 
   if (!lessonId) throw new BadRequestError('Missing lesson id.');
   if (outcome !== 'completed' && outcome !== 'no_show') {
@@ -856,8 +1154,16 @@ routerAdd('POST', '/api/fg/complete-lesson', (e) => {
   }
 
   let noteId = null;
+  const completedAt = new Date().toISOString();
   e.app.runInTransaction((txApp) => {
     lesson.set('status', outcome);
+    if (outcome === 'completed') {
+      lesson.set('completed_at', completedAt);
+      lesson.set('completed_by', callerId);
+      if (completionNote) {
+        lesson.set('completion_note', completionNote);
+      }
+    }
     txApp.save(lesson);
 
     const enrollmentId = lesson.get('enrollment');
@@ -874,7 +1180,7 @@ routerAdd('POST', '/api/fg/complete-lesson', (e) => {
       noteRec.set('learner', lesson.get('learner'));
       noteRec.set('instructor', lesson.get('instructor'));
       noteRec.set('skills', note.skills);
-      noteRec.set('remark', String(note.remark || '').trim());
+      noteRec.set('remark', String(note.remark || completionNote || '').trim());
       noteRec.set('ready_for_test', Boolean(note.ready_for_test));
       txApp.save(noteRec);
       noteId = noteRec.id;
@@ -884,6 +1190,8 @@ routerAdd('POST', '/api/fg/complete-lesson', (e) => {
   return e.json(200, {
     id: lesson.id,
     status: outcome,
+    completed_at: outcome === 'completed' ? completedAt : '',
+    completion_note: outcome === 'completed' ? completionNote : '',
     noteId,
   });
 }, $apis.requireAuth());

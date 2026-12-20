@@ -6,10 +6,11 @@
 // 3. Atomic admin licence + learner_profiles.stage update route (/api/fg/update-licence).
 // 4. Safe learner progress-note endpoint (/api/fg/my-progress-notes) exposing only instructorName.
 
-// ---------- 1. users role escalation guards ----------
+// ---------- 1. users role escalation & 18+ minimum age guards ----------
 onRecordCreateRequest((e) => {
   const isAdminOrSuperuser = Boolean(e.hasSuperuserAuth() || (e.auth && e.auth.get('role') === 'admin'));
   const { validateUserRoleCreate } = require(`${__hooks}/lib/phase7b.js`);
+  const { validateLearnerDob } = require(`${__hooks}/lib/validation.js`);
   const body = e.requestInfo().body || {};
   const check = validateUserRoleCreate({ body, isAdminOrSuperuser });
   if (!check.ok) {
@@ -17,6 +18,14 @@ onRecordCreateRequest((e) => {
   }
   if (!isAdminOrSuperuser) {
     e.record.set('role', 'learner');
+    const dobInput = body.dob || e.record.get('dob') || '';
+    const dobCheck = validateLearnerDob(dobInput, new Date(), { required: true });
+    if (!dobCheck.ok) {
+      throw new BadRequestError(dobCheck.message, {
+        dob: new ValidationError('invalid_dob', dobCheck.message),
+      });
+    }
+    e.record.set('dob', dobCheck.dob);
   }
   return e.next();
 }, 'users');

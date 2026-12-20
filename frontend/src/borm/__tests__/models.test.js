@@ -20,12 +20,13 @@ const EXPECTED_COLLECTIONS = [
   'licence_records',
   'vehicle_logs',
   'notifications',
+  'reassignment_requests',
 ];
 
 describe('BORM models schema integrity', () => {
-  it('exports all 16 models with valid collectionName, fields, and relations', () => {
+  it('exports all 17 models with valid collectionName, fields, and relations', () => {
     const allModels = Object.values(models);
-    assert.equal(allModels.length, 16);
+    assert.equal(allModels.length, 17);
 
     const names = allModels.map((m) => m.collectionName).sort();
     assert.deepEqual(names, [...EXPECTED_COLLECTIONS].sort());
@@ -45,6 +46,7 @@ describe('BORM models schema integrity', () => {
     assert.equal(models.User.fields.role.required, true);
     assert.deepEqual(models.User.fields.role.values, ['learner', 'parent', 'instructor', 'admin']);
     assert.deepEqual(models.Instructor.fields.gender.values, ['male', 'female']);
+    assert.deepEqual(models.Instructor.fields.shift.values, ['morning', 'evening', 'both']);
     assert.equal(models.Instructor.fields.vehicle_types.multiple, true);
     assert.deepEqual(models.Lesson.fields.status.values, [
       'booked',

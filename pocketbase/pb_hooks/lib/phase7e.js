@@ -16,12 +16,15 @@ function toSafeInstructorLesson(lessonObj, { learnerName, courseName, vehicleLab
     endTime: lessonObj.end_time,
     status: lessonObj.status,
     lessonNo: Number(lessonObj.lesson_no) || 0,
+    lessonType: lessonObj.lesson_type || (isTrial ? 'trial' : 'regular'),
     isTrial,
     learnerName: normStr(learnerName) || (isTrial ? 'Guest (trial)' : 'Learner'),
-    courseName: isTrial ? 'Trial lesson' : (normStr(courseName) || 'Course'),
+    courseName: isTrial ? 'Trial lesson' : (normStr(courseName) || (lessonObj.lesson_type === 'refresher' ? 'Refresher lesson' : lessonObj.lesson_type === 'practice' ? 'Practice lesson' : 'Course')),
     vehicle: normStr(vehicleLabel),
     pickup: Boolean(lessonObj.pickup),
     pickupAddress: lessonObj.pickup ? normStr(lessonObj.pickup_address) : '',
+    completionNote: normStr(lessonObj.completion_note),
+    completedAt: lessonObj.completed_at || '',
     hasStarted: hasLessonStarted({ date: lessonObj.date, start_time: lessonObj.start_time }, referenceDate),
     progressNote: progressNote
       ? {
@@ -67,8 +70,16 @@ function computeAdminDashboardStats({
   }
 
   let totalRevenue = 0;
+  let pendingCashPayments = 0;
+  let paidPayments = 0;
   for (const p of payments) {
-    totalRevenue += Number(p.amount) || 0;
+    const status = p.status || 'paid';
+    if (status === 'paid') {
+      totalRevenue += Number(p.amount) || 0;
+      paidPayments += 1;
+    } else if (status === 'pending' && p.method === 'cash') {
+      pendingCashPayments += 1;
+    }
   }
 
   let outstandingBalance = 0;
@@ -88,7 +99,8 @@ function computeAdminDashboardStats({
     pendingEnquiries,
     pendingLeaveRequests: Number(pendingLeaveCount) || 0,
     totalRevenue: Math.round(totalRevenue * 100) / 100,
-    totalPayments: payments.length,
+    totalPayments: paidPayments,
+    pendingCashPayments,
     outstandingBalance: Math.round(outstandingBalance * 100) / 100,
   };
 }

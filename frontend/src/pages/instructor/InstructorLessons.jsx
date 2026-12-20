@@ -9,6 +9,7 @@ import {
 } from '../../services/instructorService';
 import { categoriseLesson } from '../../lib/lessonHelpers';
 import { SKILL_LIST } from '../../lib/progressHelpers';
+import { SHIFT_LABELS } from '../../lib/constants';
 import { showTime } from '../../lib/timeFormat';
 import { badgeClass, inputClass } from '../../lib/bFormat';
 import { friendlyError } from '../../borm/errors';
@@ -90,7 +91,7 @@ export default function InstructorLessons() {
     setNotice(null);
     try {
       const note = selected.isTrial ? null : { skills, remark, ready_for_test: readyForTest };
-      await completeLesson({ lessonId: selected.id, outcome: 'completed', note });
+      await completeLesson({ lessonId: selected.id, outcome: 'completed', note, completionNote: remark });
       setNotice({ type: 'success', text: `Marked ${selected.learnerName}'s lesson completed.` });
       setSelected(null);
       reload();
@@ -154,9 +155,16 @@ export default function InstructorLessons() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4">
-      <div>
-        <h1 className="text-2xl font-bold text-ink">My lessons</h1>
-        <p className="text-sm text-muted">View all assigned lessons, mark attendance, and record driving skill assessments.</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-ink">My lessons</h1>
+          <p className="text-sm text-muted">View all assigned 1-hour lessons, mark attendance, and record driving skill assessments.</p>
+        </div>
+        {data?.instructor?.shift && (
+          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            Shift: {SHIFT_LABELS[data.instructor.shift] || data.instructor.shift}
+          </span>
+        )}
       </div>
 
       {notice && (

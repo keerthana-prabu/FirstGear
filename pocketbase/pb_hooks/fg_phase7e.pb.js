@@ -121,9 +121,12 @@ routerAdd('GET', '/api/fg/instructor/lessons', (e) => {
         end_time: l.get('end_time'),
         status: l.get('status'),
         lesson_no: l.get('lesson_no'),
+        lesson_type: l.get('lesson_type'),
         is_trial: l.get('is_trial'),
         pickup: l.get('pickup'),
         pickup_address: l.get('pickup_address'),
+        completion_note: l.get('completion_note'),
+        completed_at: l.get('completed_at'),
       },
       {
         learnerName,
@@ -136,7 +139,7 @@ routerAdd('GET', '/api/fg/instructor/lessons', (e) => {
   });
 
   return e.json(200, {
-    instructor: { id: inst.id, name: e.auth.get('name') || 'Instructor' },
+    instructor: { id: inst.id, name: e.auth.get('name') || 'Instructor', shift: inst.get('shift') || 'morning' },
     items,
   });
 }, $apis.requireAuth());
@@ -246,7 +249,11 @@ routerAdd('GET', '/api/fg/admin/dashboard', (e) => {
     lessons: lessons.map((l) => ({ status: l.get('status'), date: l.get('date') })),
     enquiries: enquiries.map((enq) => ({ status: enq.get('status') })),
     pendingLeaveCount: pendingLeaves.length,
-    payments: payments.map((p) => ({ amount: Number(p.get('amount')) || 0 })),
+    payments: payments.map((p) => ({
+      amount: Number(p.get('amount')) || 0,
+      status: p.get('status') || 'paid',
+      method: p.get('method') || '',
+    })),
     enrollments: enrollments.map((enr) => ({
       status: enr.get('status'),
       amount_total: Number(enr.get('amount_total')) || 0,

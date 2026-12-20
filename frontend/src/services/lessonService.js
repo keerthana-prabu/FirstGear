@@ -26,26 +26,49 @@ export async function fetchNextLesson() {
   return {
     date: lesson.date,
     startTime: showTime(lesson.start_time),
+    endTime: showTime(lesson.end_time),
+    lessonType: lesson.lesson_type || 'regular',
     instructor: lesson.instructorName || 'Your instructor',
     vehicle: lesson.vehicle || '',
     pickup: lesson.pickup ? lesson.pickup_address : '',
   };
 }
 
-export function fetchAvailability({ enrollmentId, date, gender = 'any', instructorId = '' }) {
+export function fetchAvailability({
+  enrollmentId = '',
+  lessonType = '',
+  vehicleType = '',
+  shift = 'all',
+  excludeLessonId = '',
+  date,
+  gender = 'any',
+  instructorId = '',
+}) {
   const query = {
-    enrollment: enrollmentId,
     date,
     gender,
   };
+  if (enrollmentId) query.enrollment = enrollmentId;
+  if (lessonType) query.lesson_type = lessonType;
+  if (vehicleType) query.vehicle_type = vehicleType;
+  if (shift && shift !== 'all') query.shift = shift;
   if (instructorId) query.instructor = instructorId;
+  if (excludeLessonId) query.exclude_lesson = excludeLessonId;
   return bormApi.get('/api/fg/availability', query);
 }
 
-// Server validates ownership, active enrollment, remaining lessons, shift/leave/overlap, and pickup.
+// Server validates ownership, active enrollment (or licence-holder refresher/practice),
+// remaining lessons, 60-minute rule, shift/leave/overlap (instructor, vehicle, learner), and pickup.
 // Any BormConflictError (slot_taken) surfaces unchanged.
 export function bookLesson({
-  enrollmentId,
+  enrollmentId = '',
+  lessonType = 'regular',
+  vehicleType = '',
+  hasLicence = false,
+  licenceNumber = '',
+  licenceType = '',
+  licenceExpiry = '',
+  paymentMethod = '',
   date,
   startTime,
   instructorId,
@@ -53,15 +76,23 @@ export function bookLesson({
   pickup = false,
   pickupAddress = '',
 }) {
-  return bormApi.post('/api/fg/book-lesson', {
-    enrollment: enrollmentId,
+  const body = {
     date,
     start_time: startTime,
+    lesson_type: lessonType,
     instructor: instructorId || '',
     vehicle: vehicleId || '',
     pickup: Boolean(pickup),
     pickup_address: String(pickupAddress || '').trim(),
-  });
+  };
+  if (enrollmentId) body.enrollment = enrollmentId;
+  if (vehicleType) body.vehicle_type = vehicleType;
+  if (hasLicence) body.has_licence = true;
+  if (licenceNumber) body.licence_number = String(licenceNumber).trim();
+  if (licenceType) body.licence_type = String(licenceType).trim();
+  if (licenceExpiry) body.licence_expiry = licenceExpiry;
+  if (paymentMethod) body.payment_method = paymentMethod;
+  return bormApi.post('/api/fg/book-lesson', body);
 }
 
 export function cancelLesson(lessonId) {
@@ -78,20 +109,27 @@ export function rescheduleLesson({ lessonId, date, startTime, instructorId, vehi
   });
 }
 
-export async function fetchNeedsReschedule() {
+export async function fetchNeedsReschedule(lessonId = '') {
   const items = await loadSafeMyLessons();
-  const flagged = items
-    .filter((l) => l.status === 'needs_reschedule')
-    .sort((a, b) => a.date.localeCompare(b.date) || String(a.start_time).localeCompare(String(b.start_time)));
-  const lesson = flagged[0];
+  let lesson = null;
+  if (lessonId) {
+    lesson = items.find((l) => l.id === lessonId && (l.status === 'booked' || l.status === 'needs_reschedule')) || null;
+  } else {
+    const flagged = items
+      .filter((l) => l.status === 'needs_reschedule')
+      .sort((a, b) => a.date.localeCompare(b.date) || String(a.start_time).localeCompare(String(b.start_time)));
+    lesson = flagged[0] || null;
+  }
   if (!lesson) return null;
 
   return {
     id: lesson.id,
-    enrollmentId: lesson.enrollment,
-    courseName: lesson.courseName || 'Course',
-    vehicleType: lesson.vehicleType || '',
-    lessonMinutes: lesson.lessonMinutes || 0,
+    enrollmentId: lesson.enrollment || '',
+    lessonType: lesson.lesson_type || 'regular',
+    status: lesson.status,
+    courseName: lesson.courseName || (lesson.lesson_type === 'refresher' ? 'Refresher lesson' : lesson.lesson_type === 'practice' ? 'Practice lesson' : 'Course'),
+    vehicleType: lesson.vehicleType || (lesson.vehicle?.toLowerCase().includes('activa') || lesson.vehicle?.toLowerCase().includes('jupiter') ? 'scooter' : 'car'),
+    lessonMinutes: 60,
     date: lesson.date,
     startTime: showTime(lesson.start_time),
     endTime: showTime(lesson.end_time),
@@ -112,10 +150,26 @@ export async function fetchMyLessons() {
     startsAt: startsAtFromLesson(lesson.date, lesson.start_time),
     status: lesson.status,
     lessonNo: lesson.lesson_no,
+    lessonType: lesson.lesson_type || 'regular',
     instructorName: lesson.instructorName || 'Your instructor',
     vehicle: lesson.vehicle || '',
     pickup: lesson.pickup ? lesson.pickup_address : '',
+    completionNote: lesson.completion_note || '',
+    completedAt: lesson.completed_at || '',
+    rescheduledFrom: lesson.rescheduled_from || '',
   }));
+}
+
+export async function fetchMyPendingReassignments() {
+  const res = await bormApi.get('/api/fg/reassignment/my-pending');
+  return res?.items || [];
+}
+
+export function respondToReassignment({ requestId, decision }) {
+  return bormApi.post('/api/fg/reassignment/respond', {
+    request: requestId,
+    decision,
+  });
 }
 
 export async function fetchMyLessonSummary() {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import PageState from '../../components/shared/PageState';
 import SlotPicker from '../../components/shared/SlotPicker';
 import useLoad from '../../hooks/useLoad';
@@ -9,7 +9,9 @@ import { showTime } from '../../lib/timeFormat';
 import { BormConflictError, friendlyError } from '../../borm/errors';
 
 export default function Reschedule() {
-  const { data: lesson, loading, error, reload } = useLoad(fetchNeedsReschedule);
+  const [searchParams] = useSearchParams();
+  const lessonId = searchParams.get('lesson') || '';
+  const { data: lesson, loading, error, reload } = useLoad(() => fetchNeedsReschedule(lessonId), [lessonId]);
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6">
@@ -33,7 +35,8 @@ export default function Reschedule() {
 function RescheduleBody({ lesson }) {
   const days = getNextDays(7);
   const [date, setDate] = useState(days[0].value);
-  const [keepInstructor, setKeepInstructor] = useState(true);
+  const [keepInstructor, setKeepInstructor] = useState(lesson.status === 'booked');
+  const [shiftFilter, setShiftFilter] = useState('all');
   const [chosenSlot, setChosenSlot] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -42,11 +45,15 @@ function RescheduleBody({ lesson }) {
   const availability = useLoad(
     () =>
       fetchAvailability({
-        enrollmentId: lesson.enrollmentId,
+        enrollmentId: lesson.enrollmentId || '',
+        lessonType: lesson.enrollmentId ? '' : (lesson.lessonType === 'practice' ? 'practice' : 'refresher'),
+        vehicleType: lesson.enrollmentId ? '' : (lesson.vehicleType || 'car'),
+        shift: shiftFilter,
         date,
         instructorId: keepInstructor ? lesson.instructorId : '',
+        excludeLessonId: lesson.id,
       }),
-    [lesson.enrollmentId, lesson.instructorId, date, keepInstructor],
+    [lesson.enrollmentId, lesson.lessonType, lesson.vehicleType, lesson.instructorId, lesson.id, shiftFilter, date, keepInstructor],
   );
 
   async function confirm() {
@@ -100,8 +107,8 @@ function RescheduleBody({ lesson }) {
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-border bg-surface p-4">
-        <span className="inline-block rounded-lg bg-warning/10 px-2 py-1 text-xs font-medium text-warning">
-          Needs reschedule
+        <span className={`inline-block rounded-lg px-2 py-1 text-xs font-medium ${lesson.status === 'booked' ? 'bg-primary/10 text-primary' : 'bg-warning/10 text-warning'}`}>
+          {lesson.status === 'booked' ? 'Reschedule booked lesson' : 'Needs reschedule'}
         </span>
         <p className="mt-2 font-semibold text-ink">
           {lesson.lessonNo ? `Lesson ${lesson.lessonNo} · ` : ''}{lesson.date}
@@ -109,20 +116,43 @@ function RescheduleBody({ lesson }) {
         <p className="text-sm text-muted">
           {lesson.startTime} - {lesson.endTime} with {lesson.instructorName}
         </p>
-        <p className="mt-1 text-xs text-muted">This lesson is not counted. Pick a new time below.</p>
+        <p className="mt-1 text-xs text-muted">All rescheduled lessons are strictly 1 hour (60 minutes).</p>
       </div>
 
-      <label className="flex items-center gap-2 rounded-xl bg-surface p-4 text-sm text-ink shadow-sm">
-        <input
-          type="checkbox"
-          checked={keepInstructor}
-          onChange={(e) => {
-            setKeepInstructor(e.target.checked);
-            setChosenSlot(null);
-          }}
-        />
-        Keep the same instructor ({lesson.instructorName})
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface p-4 text-sm shadow-sm">
+        <label className="flex items-center gap-2 text-ink">
+          <input
+            type="checkbox"
+            checked={keepInstructor}
+            onChange={(e) => {
+              setKeepInstructor(e.target.checked);
+              setChosenSlot(null);
+            }}
+          />
+          Keep the same instructor ({lesson.instructorName})
+        </label>
+        <div className="flex gap-1.5">
+          {[
+            { value: 'all', label: 'All shifts' },
+            { value: 'morning', label: 'Morning' },
+            { value: 'evening', label: 'Evening' },
+          ].map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                setShiftFilter(opt.value);
+                setChosenSlot(null);
+              }}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${
+                shiftFilter === opt.value ? 'border-primary bg-primary text-white' : 'border-border text-ink'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="flex gap-2 overflow-x-auto pb-2">
         {days.map((day) => (

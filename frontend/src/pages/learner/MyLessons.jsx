@@ -2,9 +2,16 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchMyLessons, fetchMyLessonSummary, cancelLesson } from '../../services/lessonService';
+import {
+  fetchMyLessons,
+  fetchMyLessonSummary,
+  cancelLesson,
+  fetchMyPendingReassignments,
+  respondToReassignment,
+} from '../../services/lessonService';
 import { categoriseLesson } from '../../lib/lessonHelpers';
-import { LATE_CANCEL_HOURS } from '../../lib/constants';
+import { LATE_CANCEL_HOURS, REASSIGNMENT_PROMPT_MESSAGE } from '../../lib/constants';
+import { showTime } from '../../lib/timeFormat';
 import { friendlyError } from '../../borm/errors';
 
 const STATUS_STYLES = {
@@ -30,8 +37,12 @@ function hoursUntil(startsAt) {
 export default function MyLessons() {
   const [tab, setTab] = useState('upcoming');
   const { data, loading, error, reload } = useLoad(async () => {
-    const [lessons, summary] = await Promise.all([fetchMyLessons(), fetchMyLessonSummary()]);
-    return { lessons, summary };
+    const [lessons, summary, reassignments] = await Promise.all([
+      fetchMyLessons(),
+      fetchMyLessonSummary(),
+      fetchMyPendingReassignments().catch(() => []),
+    ]);
+    return { lessons, summary, reassignments };
   });
 
   return (
@@ -51,6 +62,7 @@ export default function MyLessons() {
           <MyLessonsBody
             lessons={data.lessons}
             summary={data.summary}
+            reassignments={data.reassignments || []}
             tab={tab}
             setTab={setTab}
             onChanged={reload}
@@ -61,10 +73,31 @@ export default function MyLessons() {
   );
 }
 
-function MyLessonsBody({ lessons, summary, tab, setTab, onChanged }) {
+function MyLessonsBody({ lessons, summary, reassignments, tab, setTab, onChanged }) {
   const [lessonToCancel, setLessonToCancel] = useState(null);
+  const [reassignBusyId, setReassignBusyId] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+
+  async function handleReassignDecision(req, decision) {
+    setReassignBusyId(req.id);
+    setNotice(null);
+    try {
+      await respondToReassignment({ requestId: req.id, decision });
+      setNotice({
+        type: 'ok',
+        text:
+          decision === 'accept'
+            ? `Reassignment accepted. Your lesson on ${req.date} (${showTime(req.startTime)} - ${showTime(req.endTime)}) is now with ${req.proposedInstructorName}.`
+            : `Reassignment declined. Your original instructor (${req.previousInstructorName}) has been retained and the admin has been notified.`,
+      });
+      onChanged();
+    } catch (err) {
+      setNotice({ type: 'error', text: friendlyError(err) });
+    } finally {
+      setReassignBusyId('');
+    }
+  }
 
   const visibleLessons = lessons
     .filter((lesson) => categoriseLesson(lesson) === tab)
@@ -121,6 +154,7 @@ function MyLessonsBody({ lessons, summary, tab, setTab, onChanged }) {
 
       {notice && (
         <div
+          role="status"
           className={
             'mt-4 flex items-center justify-between rounded-xl p-3 text-sm font-medium ' +
             (notice.type === 'ok'
@@ -134,6 +168,51 @@ function MyLessonsBody({ lessons, summary, tab, setTab, onChanged }) {
           <button type="button" onClick={() => setNotice(null)} className="ml-4 text-lg leading-none">
             ×
           </button>
+        </div>
+      )}
+
+      {/* Pending instructor reassignment consent requests */}
+      {reassignments.length > 0 && (
+        <div className="mt-4 space-y-3">
+          {reassignments.map((req) => (
+            <div key={req.id} className="rounded-xl border border-warning bg-warning/10 p-4 space-y-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-warning">
+                  Instructor reassignment request
+                </p>
+                <p className="mt-1 text-sm font-medium text-ink">
+                  {req.message || REASSIGNMENT_PROMPT_MESSAGE}
+                </p>
+                <p className="mt-2 text-xs text-muted">
+                  Lesson: {req.date} · {showTime(req.startTime)} - {showTime(req.endTime)}
+                  {req.vehicle ? ` · ${req.vehicle}` : ''}
+                </p>
+                <p className="text-xs text-ink">
+                  Current: <span className="font-medium">{req.previousInstructorName}</span> → Proposed:{' '}
+                  <span className="font-semibold text-primary">{req.proposedInstructorName}</span>
+                </p>
+                {req.reason && <p className="mt-1 text-xs text-muted">Reason: {req.reason}</p>}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={reassignBusyId === req.id}
+                  onClick={() => handleReassignDecision(req, 'accept')}
+                  className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  {reassignBusyId === req.id ? 'Processing...' : 'Accept reassignment'}
+                </button>
+                <button
+                  type="button"
+                  disabled={reassignBusyId === req.id}
+                  onClick={() => handleReassignDecision(req, 'decline')}
+                  className="rounded-lg border border-danger bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50"
+                >
+                  Decline reassignment
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -178,12 +257,23 @@ function MyLessonsBody({ lessons, summary, tab, setTab, onChanged }) {
                   <div className="font-semibold text-ink">
                     {lesson.date} · {lesson.startTime}
                     {lesson.endTime ? ` - ${lesson.endTime}` : ''}
+                    {lesson.lessonType && lesson.lessonType !== 'regular' && (
+                      <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium capitalize text-primary">
+                        {lesson.lessonType}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1 text-sm text-muted">
                     {lesson.lessonNo ? `Lesson ${lesson.lessonNo} · ` : ''}with {lesson.instructorName}
                     {lesson.vehicle ? ` · ${lesson.vehicle}` : ''}
                   </div>
                   {lesson.pickup && <div className="mt-1 text-xs text-muted">Pick-up: {lesson.pickup}</div>}
+                  {lesson.rescheduledFrom && (
+                    <div className="mt-1 text-xs text-muted">Rescheduled from {lesson.rescheduledFrom}</div>
+                  )}
+                  {lesson.status === 'completed' && lesson.completionNote && (
+                    <div className="mt-1 text-xs text-success">Instructor note: {lesson.completionNote}</div>
+                  )}
                 </div>
                 <span className={'whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ' + status.classes}>
                   {status.label}
@@ -191,7 +281,15 @@ function MyLessonsBody({ lessons, summary, tab, setTab, onChanged }) {
               </div>
 
               {lesson.status === 'booked' && (
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {!started && (
+                    <Link
+                      to={`/learner/reschedule?lesson=${lesson.id}`}
+                      className="rounded-lg border border-primary px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/10"
+                    >
+                      Reschedule
+                    </Link>
+                  )}
                   <button
                     type="button"
                     disabled={started}

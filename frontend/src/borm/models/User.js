@@ -8,6 +8,7 @@ export class User extends BaseModel {
     name: { type: 'text' },
     avatar: { type: 'file' },
     phone: { type: 'text' },
+    dob: { type: 'date' },
     role: { type: 'select', required: true, values: ['learner', 'parent', 'instructor', 'admin'] },
   };
 

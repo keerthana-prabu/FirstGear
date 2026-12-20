@@ -49,4 +49,5 @@ export {
   LicenceRecord,
   VehicleLog,
   Notification,
+  ReassignmentRequest,
 } from './models/index.js';

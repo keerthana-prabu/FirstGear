@@ -5,6 +5,66 @@
 //   states: waiting -> eligible -> expiring soon (under 30 days left) -> expired
 
 import { addDays, addMonths, differenceInCalendarDays, startOfDay } from 'date-fns';
+import { REFRESHER_ELIGIBILITY_MESSAGE } from './constants.js';
+import { parseISODate, todayIST } from './authValidation.js';
+
+export function isRefresherCourse(course) {
+  if (!course) return false;
+  const name = String(course.name || '').trim().toLowerCase();
+  const priceType = String(course.price_type || '').trim().toLowerCase();
+  return priceType === 'per_lesson' || name.includes('refresher');
+}
+
+export function checkRefresherEligibility({
+  profile = null,
+  licenceRecord = null,
+  candidateLicence = null,
+  referenceDate = new Date(),
+} = {}) {
+  if (licenceRecord && String(licenceRecord.test_result || '').trim() === 'pass') {
+    return { ok: true, source: 'school_passed', reason: '', message: '' };
+  }
+
+  const todayStr =
+    typeof referenceDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(referenceDate)
+      ? referenceDate.slice(0, 10)
+      : todayIST(referenceDate instanceof Date ? referenceDate : new Date(referenceDate));
+
+  const cand =
+    candidateLicence &&
+    candidateLicence.has_licence &&
+    (String(candidateLicence.licence_number || '').trim() || String(candidateLicence.licence_expiry || '').trim())
+      ? candidateLicence
+      : null;
+  const src = cand || (profile && profile.has_licence ? profile : null);
+
+  if (!src || !src.has_licence) {
+    return { ok: false, reason: 'no_licence', message: REFRESHER_ELIGIBILITY_MESSAGE };
+  }
+
+  const licNo = String(src.licence_number || '').trim();
+  if (licNo.length < 4) {
+    return { ok: false, reason: 'missing_licence_number', message: REFRESHER_ELIGIBILITY_MESSAGE };
+  }
+
+  const expiry = parseISODate(src.licence_expiry);
+  if (!expiry) {
+    return { ok: false, reason: 'missing_licence_expiry', message: REFRESHER_ELIGIBILITY_MESSAGE };
+  }
+
+  if (expiry.date < todayStr) {
+    return { ok: false, reason: 'expired_licence', message: REFRESHER_ELIGIBILITY_MESSAGE };
+  }
+
+  return {
+    ok: true,
+    source: cand ? 'submitted_licence' : 'profile_licence',
+    licenceNumber: licNo,
+    licenceExpiry: expiry.date,
+    reason: '',
+    message: '',
+  };
+}
 
 // PocketBase sends dates like "2026-12-09 00:00:00.000Z" (a space, not a T).
 // Some browsers (Safari) cannot parse that, so we swap the space for a T first.

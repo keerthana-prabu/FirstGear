@@ -56,10 +56,14 @@ export async function fetchUpcomingInstructorLessons(days = 7, fromDate = new Da
       status: l.status,
       isTrial: Boolean(l.is_trial),
       learnerName: learnerName || (l.is_trial ? `${enquiryName || 'Guest'} (trial)` : 'Learner'),
-      courseName: l.is_trial ? 'Trial lesson' : courseName,
+      courseName: l.is_trial
+        ? 'Trial lesson'
+        : courseName || (l.lesson_type === 'refresher' ? 'Refresher lesson' : l.lesson_type === 'practice' ? 'Practice lesson' : ''),
+      lessonType: l.lesson_type || (l.is_trial ? 'trial' : 'regular'),
       vehicle: vehicleLabel(l.getExpanded('vehicle')),
       pickup: Boolean(l.pickup),
       pickupAddress: l.pickup_address || '',
+      completionNote: l.completion_note || '',
       hasStarted: Number.isFinite(startsAt.getTime()) && startsAt.getTime() <= nowMs,
     });
   }
@@ -73,12 +77,15 @@ export async function fetchUpcomingInstructorLessons(days = 7, fromDate = new Da
   };
 }
 
-export function completeLesson({ lessonId, outcome, note = null }) {
+export function completeLesson({ lessonId, outcome, note = null, completionNote = '' }) {
   const body = { lesson: lessonId, outcome };
+  if (completionNote) {
+    body.completion_note = String(completionNote).trim();
+  }
   if (note) {
     body.note = {
       skills: note.skills,
-      remark: String(note.remark || '').trim(),
+      remark: String(note.remark || completionNote || '').trim(),
       ready_for_test: Boolean(note.ready_for_test),
     };
   }

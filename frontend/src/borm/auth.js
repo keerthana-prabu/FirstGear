@@ -21,17 +21,21 @@ export const bormAuth = {
     return stripExpanded(record);
   },
 
-  async register({ email, password, passwordConfirm, name = '', phone = '' }) {
+  async register({ email, password, passwordConfirm, name = '', phone = '', dob = '' }) {
     const adapter = BaseModel.getAdapter();
     // Self-registration is always restricted to the learner role (enforced by PocketBase rule too).
-    await adapter.create(AUTH_COLLECTION, {
+    const payload = {
       email,
       password,
       passwordConfirm,
       name,
       phone,
       role: 'learner',
-    });
+    };
+    if (dob) {
+      payload.dob = dob;
+    }
+    await adapter.create(AUTH_COLLECTION, payload);
     const record = await adapter.authWithPassword(AUTH_COLLECTION, email, password);
     return stripExpanded(record);
   },

@@ -9,6 +9,7 @@ import {
   setInstructorActive,
 } from '../../services/adminService';
 import { inputClass, badgeClass, money } from '../../lib/bFormat';
+import { SHIFT_LABELS } from '../../lib/constants';
 import { friendlyError } from '../../borm/errors';
 
 const emptyCreate = {
@@ -163,7 +164,19 @@ export default function Instructors() {
                   </div>
                   <div>
                     <dt className="text-xs text-muted">Shift</dt>
-                    <dd className="capitalize text-ink">{inst.shift || '-'}</dd>
+                    <dd className="text-ink">
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                          inst.shift === 'both'
+                            ? 'bg-primary/10 text-primary'
+                            : inst.shift === 'evening'
+                              ? 'bg-warning/10 text-warning'
+                              : 'bg-success/10 text-success'
+                        }`}
+                      >
+                        {SHIFT_LABELS[inst.shift] || inst.shift || '-'}
+                      </span>
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted">Vehicles</dt>
@@ -227,8 +240,9 @@ export default function Instructors() {
               </Field>
               <Field label="Shift">
                 <select className={inputClass} value={createForm.shift} onChange={(e) => setCreateForm({ ...createForm, shift: e.target.value })}>
-                  <option value="morning">morning</option>
-                  <option value="evening">evening</option>
+                  <option value="morning">Morning (6 AM – 1 PM)</option>
+                  <option value="evening">Evening (1 PM – 8 PM)</option>
+                  <option value="both">Both (Morning &amp; Evening)</option>
                 </select>
               </Field>
             </div>
@@ -273,8 +287,9 @@ export default function Instructors() {
               </Field>
               <Field label="Shift">
                 <select className={inputClass} value={editForm.shift} onChange={(e) => setEditForm({ ...editForm, shift: e.target.value })}>
-                  <option value="morning">morning</option>
-                  <option value="evening">evening</option>
+                  <option value="morning">Morning (6 AM – 1 PM)</option>
+                  <option value="evening">Evening (1 PM – 8 PM)</option>
+                  <option value="both">Both (Morning &amp; Evening)</option>
                 </select>
               </Field>
             </div>
