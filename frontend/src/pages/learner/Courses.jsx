@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchCourses } from '../../lib/memberBApi';
+import { fetchCourses } from '../../services/courseService';
 import { money } from '../../lib/bFormat';
 
 function Price({ course }) {

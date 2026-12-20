@@ -6,7 +6,9 @@ import { useState } from 'react';
 import Field from '../../components/shared/Field';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchMyProfile, saveProfile, fileUrl, currentUserName, friendlyError } from '../../lib/memberBApi';
+import { currentUserName } from '../../services/authService';
+import { fetchMyProfile, saveProfile, fileUrl } from '../../services/learnerService';
+import { friendlyError } from '../../borm/errors';
 import { inputClass, badgeClass } from '../../lib/bFormat';
 
 const MAX_MB = 5;

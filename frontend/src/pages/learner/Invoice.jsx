@@ -6,7 +6,8 @@
 import { Link, useParams } from 'react-router-dom';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchPayment, currentUserName } from '../../lib/memberBApi';
+import { currentUserName } from '../../services/authService';
+import { fetchPayment } from '../../services/paymentService';
 import { money, dateTime } from '../../lib/bFormat';
 import { buildInvoiceLines, DEFAULT_GST_RATE } from '../../lib/paymentHelpers';
 
@@ -30,7 +31,7 @@ export default function Invoice() {
 
 function InvoiceSheet({ payment }) {
   const lines = buildInvoiceLines({ amount: payment.amount, govtFee: payment.govt_fee });
-  const courseName = payment.expand?.enrollment?.expand?.course?.name;
+  const courseName = payment.courseName;
 
   return (
     <div className="mx-auto max-w-xl space-y-4 p-4">

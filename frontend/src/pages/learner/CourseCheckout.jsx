@@ -1,11 +1,13 @@
 // Checkout: pay in full or half now (owner: Member B). Payments are only RECORDED, there is no gateway.
-// Enrolment becomes active after the first payment (see createEnrolment in memberBApi.js).
+// Enrolment becomes active after the first payment (see createEnrolment in enrollmentService.js).
 
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchCourse, fetchMyEnrollment, createEnrolment, friendlyError } from '../../lib/memberBApi';
+import { fetchCourse } from '../../services/courseService';
+import { fetchMyEnrollment, createEnrolment } from '../../services/enrollmentService';
+import { friendlyError } from '../../borm/errors';
 import { money } from '../../lib/bFormat';
 import { planPayment, splitGst } from '../../lib/paymentHelpers';
 

@@ -8,7 +8,8 @@ import SignatureCanvas from 'react-signature-canvas';
 import Field from '../../components/shared/Field';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchMyProfile, saveConsent, friendlyError } from '../../lib/memberBApi';
+import { fetchMyProfile, saveConsent } from '../../services/learnerService';
+import { friendlyError } from '../../borm/errors';
 import { inputClass, dateTime } from '../../lib/bFormat';
 
 const REQUIRE_DRAWN_SIGNATURE = true;

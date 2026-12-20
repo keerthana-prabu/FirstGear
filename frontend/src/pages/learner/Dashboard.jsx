@@ -6,9 +6,12 @@ import { CalendarClock, Wallet, Info } from 'lucide-react';
 import Countdown from '../../components/shared/Countdown';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import {
-  fetchMyProfile, fetchMyEnrollment, fetchNextLesson, fetchNotes, fetchLicence, fetchAttempts, currentUserName,
-} from '../../lib/memberBApi';
+import { currentUserName } from '../../services/authService';
+import { fetchMyProfile } from '../../services/learnerService';
+import { fetchMyEnrollment } from '../../services/enrollmentService';
+import { fetchNextLesson, fetchNeedsReschedule } from '../../services/lessonService';
+import { fetchNotes, fetchAttempts } from '../../services/progressService';
+import { fetchLicence } from '../../services/licenceService';
 import { money, dateOnly, badgeClass } from '../../lib/bFormat';
 import { getLicenceStatus } from '../../lib/licenceHelpers';
 import { balanceDue } from '../../lib/paymentHelpers';
@@ -46,10 +49,10 @@ const Card = ({ title, children }) => (
 export default function Dashboard() {
   // Fetch everything the dashboard needs in parallel
   const { data, loading, error, reload } = useLoad(async () => {
-    const [profile, enrollment, nextLesson, notes, licence, attempts] = await Promise.all([
-      fetchMyProfile(), fetchMyEnrollment(), fetchNextLesson(), fetchNotes(), fetchLicence(), fetchAttempts(),
+    const [profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule] = await Promise.all([
+      fetchMyProfile(), fetchMyEnrollment(), fetchNextLesson(), fetchNotes(), fetchLicence(), fetchAttempts(), fetchNeedsReschedule(),
     ]);
-    return { profile, enrollment, nextLesson, notes, licence, attempts };
+    return { profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule };
   });
 
   return (
@@ -62,7 +65,7 @@ export default function Dashboard() {
   );
 }
 
-function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attempts }) {
+function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attempts, needsReschedule }) {
   const due = enrollment ? balanceDue(enrollment) : 0;
   const skills = summariseSkills(notes);
   const status = getLicenceStatus(licence?.ll_issue_date);
@@ -70,6 +73,17 @@ function DashboardBody({ profile, enrollment, nextLesson, notes, licence, attemp
 
   return (
     <>
+      {/* Reschedule banner */}
+      {needsReschedule && (
+        <div className="flex items-start gap-2 rounded-xl bg-warning/10 p-4 text-sm text-warning">
+          <Info size={20} />
+          <p>
+            Your lesson on {needsReschedule.date} at {needsReschedule.startTime} needs to be rescheduled.{' '}
+            <Link to="/learner/reschedule" className="font-semibold underline">Reschedule now</Link>
+          </p>
+        </div>
+      )}
+
       {/* Verification banner */}
       {profile?.verification_status !== 'verified' && (
         <div className="flex items-start gap-2 rounded-xl bg-warning/10 p-4 text-sm text-warning">

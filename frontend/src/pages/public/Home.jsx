@@ -2,8 +2,12 @@
 // A's PublicLayout supplies the navbar and the chatbot button.
 
 import { Link } from 'react-router-dom';
-import { courses } from '../../lib/courses';
+import PageState from '../../components/shared/PageState';
+import useLoad from '../../hooks/useLoad';
+import { fetchCourses } from '../../services/courseService';
 import { money } from '../../lib/bFormat';
+import useAuth from '../../hooks/useAuth';
+import { getRoleHome } from '../../routes/navConfig';
 
 const points = [
   { title: 'Calm, patient instructors', text: 'Nervous beginner? Ask for a trial lesson first.' },
@@ -12,6 +16,8 @@ const points = [
 ];
 
 export default function Home() {
+  const { user } = useAuth();
+  const { data: courses, loading, error, reload } = useLoad(fetchCourses);
   return (
     <div>
       {/* Hero */}
@@ -26,8 +32,11 @@ export default function Home() {
           <Link to="/enquiry" className="rounded-lg bg-primary px-6 py-3 font-medium text-white hover:bg-primary-dark">
             Enquire now
           </Link>
-          <Link to="/login" className="rounded-lg border border-border px-6 py-3 font-medium text-ink hover:border-primary">
-            Log in
+          <Link
+            to={user ? getRoleHome(user.role) : '/login'}
+            className="rounded-lg border border-border px-6 py-3 font-medium text-ink hover:border-primary"
+          >
+            {user ? 'Dashboard' : 'Log in'}
           </Link>
         </div>
       </section>
@@ -35,29 +44,35 @@ export default function Home() {
       {/* Courses */}
       <section className="mx-auto max-w-5xl px-4 py-12">
         <h2 className="mb-6 text-2xl font-semibold text-ink">Our courses</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {courses.map((c) => (
-            <div key={c.id} className="flex flex-col rounded-xl bg-surface p-5 shadow">
-              <h3 className="text-lg font-semibold text-ink">{c.name}</h3>
-              <p className="mt-1 text-2xl font-bold text-primary">
-                {money(c.price)}
-                {c.price_type === 'per_lesson' && <span className="text-sm font-normal text-muted"> per lesson</span>}
-              </p>
-              <p className="mt-2 text-sm text-muted">{c.description}</p>
-              <ul className="mt-3 flex-1 list-disc space-y-1 pl-5 text-sm text-ink">
-                {c.includes.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-              <Link
-                to="/enquiry"
-                className="mt-4 rounded-lg border border-primary py-2 text-center text-sm font-medium text-primary hover:bg-primary hover:text-white"
-              >
-                Enquire
-              </Link>
+        <PageState loading={loading} error={error} onRetry={reload}>
+          {courses?.length === 0 ? (
+            <p className="rounded-xl bg-surface p-6 text-center text-muted shadow">No courses available yet.</p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {courses?.map((c) => (
+                <div key={c.id} className="flex flex-col rounded-xl bg-surface p-5 shadow">
+                  <h3 className="text-lg font-semibold text-ink">{c.name}</h3>
+                  <p className="mt-1 text-2xl font-bold text-primary">
+                    {money(c.price)}
+                    {c.price_type === 'per_lesson' && <span className="text-sm font-normal text-muted"> per lesson</span>}
+                  </p>
+                  <p className="mt-2 text-sm text-muted">{c.description}</p>
+                  <ul className="mt-3 flex-1 list-disc space-y-1 pl-5 text-sm text-ink">
+                    {c.includes.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                  <Link
+                    to="/enquiry"
+                    className="mt-4 rounded-lg border border-primary py-2 text-center text-sm font-medium text-primary hover:bg-primary hover:text-white"
+                  >
+                    Enquire
+                  </Link>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+        </PageState>
       </section>
 
       {/* Why us */}

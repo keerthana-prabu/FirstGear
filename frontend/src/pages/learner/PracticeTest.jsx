@@ -6,7 +6,8 @@ import { format } from 'date-fns';
 import useLoad from '../../hooks/useLoad';
 import { getRandomQuestions } from '../../lib/questionBank';
 import { scorePercent, READY_SCORE_PERCENT } from '../../lib/progressHelpers';
-import { fetchAttempts, saveAttempt, friendlyError } from '../../lib/memberBApi';
+import { fetchAttempts, saveAttempt } from '../../services/progressService';
+import { friendlyError } from '../../borm/errors';
 import { toDate } from '../../lib/licenceHelpers';
 
 export default function PracticeTest() {

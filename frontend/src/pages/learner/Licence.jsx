@@ -6,11 +6,16 @@ import { Link } from 'react-router-dom';
 import Countdown from '../../components/shared/Countdown';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchLicence, fetchMyEnrollment, fetchMyProfile, saveReview, saveTestDate, friendlyError } from '../../lib/memberBApi';
+import { fetchLicence, saveReview, saveTestDate } from '../../services/licenceService';
+import { fetchMyEnrollment } from '../../services/enrollmentService';
+import { fetchMyProfile } from '../../services/learnerService';
+import { fetchCourses } from '../../services/courseService';
+import { friendlyError } from '../../borm/errors';
 import { dateOnly, money, inputClass } from '../../lib/bFormat';
 import { getLicenceStatus } from '../../lib/licenceHelpers';
 import { balanceDue } from '../../lib/paymentHelpers';
-import { courses, EXTRA_LESSON_PRICE, nextCourseSuggestion } from '../../lib/courses';
+import { EXTRA_LESSON_PRICE } from '../../lib/constants';
+import { nextCourseSuggestion } from '../../lib/courseHelpers';
 
 const DEMO_RESULT = null; // null | 'pass' | 'fail'
 
@@ -46,8 +51,13 @@ function Stepper({ current }) {
 
 export default function Licence() {
   const { data, loading, error, reload } = useLoad(async () => {
-    const [licence, enrollment, profile] = await Promise.all([fetchLicence(), fetchMyEnrollment(), fetchMyProfile()]);
-    return { licence, enrollment, profile };
+    const [licence, enrollment, profile, allCourses] = await Promise.all([
+      fetchLicence(),
+      fetchMyEnrollment(),
+      fetchMyProfile(),
+      fetchCourses(),
+    ]);
+    return { licence, enrollment, profile, allCourses };
   });
 
   return (
@@ -60,7 +70,7 @@ export default function Licence() {
   );
 }
 
-function LicenceBody({ licence, enrollment, profile, onChanged }) {
+function LicenceBody({ licence, enrollment, profile, allCourses, onChanged }) {
   const result = DEMO_RESULT || licence?.test_result || 'pending';
   const status = getLicenceStatus(licence?.ll_issue_date);
   const enrolled = enrollment?.status === 'active';
@@ -76,8 +86,7 @@ function LicenceBody({ licence, enrollment, profile, onChanged }) {
   const [newDate, setNewDate] = useState('');
   const [dateMessage, setDateMessage] = useState('');
 
-  const currentCourse = courses.find((c) => c.name === enrollment?.course?.name);
-  const suggestion = nextCourseSuggestion(currentCourse?.id);
+  const suggestion = nextCourseSuggestion(enrollment?.course, allCourses);
 
   async function submitReview() {
     if (rating === 0) return setReviewError('Tap a star to rate us');

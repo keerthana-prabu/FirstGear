@@ -1,129 +1,173 @@
-import { useState } from 'react'
-import { getNeedsRescheduleLesson } from '../../lib/mockData'
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import PageState from '../../components/shared/PageState';
+import SlotPicker from '../../components/shared/SlotPicker';
+import useLoad from '../../hooks/useLoad';
+import { fetchNeedsReschedule, fetchAvailability, rescheduleLesson } from '../../services/lessonService';
+import { getNextDays } from '../../lib/lessonHelpers';
+import { showTime } from '../../lib/timeFormat';
+import { BormConflictError, friendlyError } from '../../borm/errors';
 
 export default function Reschedule() {
-  const lesson = getNeedsRescheduleLesson()
+  const { data: lesson, loading, error, reload } = useLoad(fetchNeedsReschedule);
 
-  const [mode, setMode] = useState('same')      // 'same' or 'other'
-  const [selectedId, setSelectedId] = useState(null)
-  const [done, setDone] = useState(false)
+  return (
+    <div className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6">
+      <h1 className="text-2xl font-bold text-ink">Reschedule lesson</h1>
+      <PageState loading={loading} error={error} onRetry={reload}>
+        {lesson ? (
+          <RescheduleBody lesson={lesson} onDone={reload} />
+        ) : (
+          <div className="rounded-xl bg-surface p-6 text-center shadow">
+            <p className="text-ink">You have no lessons that need rescheduling right now.</p>
+            <Link to="/learner/my-lessons" className="mt-4 inline-block text-primary underline">
+              Back to My lessons
+            </Link>
+          </div>
+        )}
+      </PageState>
+    </div>
+  );
+}
 
-  function switchMode(newMode) {
-    setMode(newMode)
-    setSelectedId(null)
+function RescheduleBody({ lesson }) {
+  const days = getNextDays(7);
+  const [date, setDate] = useState(days[0].value);
+  const [keepInstructor, setKeepInstructor] = useState(true);
+  const [chosenSlot, setChosenSlot] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(null);
+
+  const availability = useLoad(
+    () =>
+      fetchAvailability({
+        enrollmentId: lesson.enrollmentId,
+        date,
+        instructorId: keepInstructor ? lesson.instructorId : '',
+      }),
+    [lesson.enrollmentId, lesson.instructorId, date, keepInstructor],
+  );
+
+  async function confirm() {
+    if (!chosenSlot) return;
+    setBusy(true);
+    setError('');
+    try {
+      await rescheduleLesson({
+        lessonId: lesson.id,
+        date,
+        startTime: chosenSlot.start,
+        instructorId: chosenSlot.instructorId,
+        vehicleId: chosenSlot.vehicleId,
+      });
+      setDone({
+        date,
+        start: showTime(chosenSlot.start),
+        end: showTime(chosenSlot.end),
+        instructorName: chosenSlot.instructorName,
+      });
+    } catch (err) {
+      if (err instanceof BormConflictError) {
+        setError('That slot was just taken. Please pick another.');
+        setChosenSlot(null);
+        availability.reload();
+      } else {
+        setError(friendlyError(err));
+      }
+    } finally {
+      setBusy(false);
+    }
   }
-
-  // Find the option the learner picked, to show it in the success message
-  const options =
-    mode === 'same' ? lesson.sameInstructorOptions : lesson.otherInstructorOptions
-  const chosen = options.find((o) => o.id === selectedId)
 
   if (done) {
     return (
-      <div className="max-w-md mx-auto p-4">
-        <div className="bg-surface border border-border rounded-xl p-5 text-center">
-          <div className="text-4xl mb-2">✅</div>
-          <h2 className="text-lg font-semibold text-success">Lesson rescheduled</h2>
-          <p className="text-sm text-muted mt-2">
-            {mode === 'same'
-              ? `${lesson.instructor} on ${chosen.dateLabel}, ${chosen.timeLabel}`
-              : `${chosen.instructor} on ${lesson.dateLabel}, ${lesson.timeLabel}`}
-          </p>
-          <p className="text-sm text-muted mt-3">
-            The cancelled lesson was not counted. You have not lost any lessons.
-          </p>
-        </div>
+      <div className="rounded-xl border border-success/30 bg-success/10 p-6 text-center">
+        <h2 className="text-lg font-bold text-success">Lesson rescheduled</h2>
+        <p className="mt-2 text-ink">
+          {done.date} · {done.start} - {done.end} with {done.instructorName}
+        </p>
+        <p className="mt-2 text-sm text-muted">The cancelled lesson was not counted against your balance.</p>
+        <Link to="/learner/my-lessons" className="mt-4 inline-block rounded-lg bg-primary px-5 py-2 text-white">
+          View My lessons
+        </Link>
       </div>
-    )
+    );
   }
 
-  return (
-    <div className="max-w-md mx-auto p-4 space-y-4">
-      <h1 className="text-xl font-semibold text-ink">Reschedule lesson</h1>
+  const slots = availability.data?.slots || [];
 
-      {/* Warning card: what happened */}
-      <div className="bg-surface border border-border rounded-xl p-4">
-        <span className="inline-block text-xs font-medium px-2 py-1 rounded-lg bg-warning/10 text-warning">
-          Cancelled by school
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <span className="inline-block rounded-lg bg-warning/10 px-2 py-1 text-xs font-medium text-warning">
+          Needs reschedule
         </span>
-        <p className="text-ink font-medium mt-2">
-          Lesson {lesson.lessonNo} · {lesson.dateLabel}
+        <p className="mt-2 font-semibold text-ink">
+          {lesson.lessonNo ? `Lesson ${lesson.lessonNo} · ` : ''}{lesson.date}
         </p>
         <p className="text-sm text-muted">
-          {lesson.timeLabel} with {lesson.instructor}
+          {lesson.startTime} - {lesson.endTime} with {lesson.instructorName}
         </p>
-        <p className="text-sm text-warning mt-2">{lesson.reason}</p>
-        <p className="text-xs text-muted mt-1">
-          This lesson will not be counted. Please pick a new time below.
-        </p>
+        <p className="mt-1 text-xs text-muted">This lesson is not counted. Pick a new time below.</p>
       </div>
 
-      {/* Two choice buttons */}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          onClick={() => switchMode('same')}
-          className={`px-3 py-2 rounded-lg text-sm font-medium border ${
-            mode === 'same'
-              ? 'bg-primary text-white border-primary'
-              : 'bg-surface text-ink border-border'
-          }`}
-        >
-          Same instructor, another day
-        </button>
-        <button
-          onClick={() => switchMode('other')}
-          className={`px-3 py-2 rounded-lg text-sm font-medium border ${
-            mode === 'other'
-              ? 'bg-primary text-white border-primary'
-              : 'bg-surface text-ink border-border'
-          }`}
-        >
-          Another instructor, same time
-        </button>
+      <label className="flex items-center gap-2 rounded-xl bg-surface p-4 text-sm text-ink shadow-sm">
+        <input
+          type="checkbox"
+          checked={keepInstructor}
+          onChange={(e) => {
+            setKeepInstructor(e.target.checked);
+            setChosenSlot(null);
+          }}
+        />
+        Keep the same instructor ({lesson.instructorName})
+      </label>
+
+      <div className="flex gap-2 overflow-x-auto pb-2">
+        {days.map((day) => (
+          <button
+            key={day.value}
+            type="button"
+            onClick={() => {
+              setDate(day.value);
+              setChosenSlot(null);
+            }}
+            className={
+              'min-w-16 rounded-xl border px-3 py-2 text-center transition ' +
+              (date === day.value
+                ? 'border-primary bg-primary text-white'
+                : 'border-border bg-surface text-ink hover:bg-background')
+            }
+          >
+            <div className="text-xs">{day.weekday}</div>
+            <div className="text-lg font-bold">{day.dayNumber}</div>
+            <div className="text-xs">{day.monthName}</div>
+          </button>
+        ))}
       </div>
 
-      {/* Option list */}
-      <div className="space-y-2">
-        {mode === 'same' &&
-          lesson.sameInstructorOptions.map((o) => (
-            <button
-              key={o.id}
-              onClick={() => setSelectedId(o.id)}
-              className={`w-full text-left p-3 rounded-xl border ${
-                selectedId === o.id
-                  ? 'border-primary bg-primary/5'
-                  : 'border-border bg-surface'
-              }`}
-            >
-              <p className="font-medium text-ink">{o.dateLabel}</p>
-              <p className="text-sm text-muted">{o.timeLabel}</p>
-            </button>
-          ))}
+      <PageState loading={availability.loading} error={availability.error} onRetry={availability.reload}>
+        <SlotPicker slots={slots} onSelectFree={setChosenSlot} />
+      </PageState>
 
-        {mode === 'other' &&
-          lesson.otherInstructorOptions.map((o) => (
-            <button
-              key={o.id}
-              onClick={() => setSelectedId(o.id)}
-              className={`w-full text-left p-3 rounded-xl border ${
-                selectedId === o.id
-                  ? 'border-primary bg-primary/5'
-                  : 'border-border bg-surface'
-              }`}
-            >
-              <p className="font-medium text-ink">{o.instructor}</p>
-              <p className="text-sm text-muted">{o.vehicle}</p>
-            </button>
-          ))}
-      </div>
+      {error && <p className="text-sm text-danger">{error}</p>}
 
-      <button
-        disabled={!selectedId}
-        onClick={() => setDone(true)}
-        className="w-full py-3 rounded-lg bg-primary text-white font-medium disabled:opacity-40"
-      >
-        Confirm new time
-      </button>
+      {chosenSlot && (
+        <div className="rounded-xl border border-primary bg-primary/5 p-4 text-sm">
+          <p className="font-semibold text-ink">
+            Selected: {date} · {showTime(chosenSlot.start)} - {showTime(chosenSlot.end)} with {chosenSlot.instructorName}
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={confirm}
+            className="mt-3 w-full rounded-lg bg-primary py-2.5 font-medium text-white hover:bg-primary-dark disabled:opacity-50"
+          >
+            {busy ? 'Rescheduling...' : 'Confirm new time'}
+          </button>
+        </div>
+      )}
     </div>
-  )
+  );
 }

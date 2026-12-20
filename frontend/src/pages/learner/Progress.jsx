@@ -5,7 +5,7 @@
 import SkillBars from '../../components/shared/SkillBars';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchNotes, fetchAttempts } from '../../lib/memberBApi';
+import { fetchNotes, fetchAttempts } from '../../services/progressService';
 import { dateOnly, badgeClass } from '../../lib/bFormat';
 import { summariseSkills, isReadyForTest } from '../../lib/progressHelpers';
 
@@ -50,7 +50,7 @@ function ProgressBody({ notes, attempts }) {
             {notes.map((n) => (
               <li key={n.id}>
                 <p className="text-sm font-medium text-ink">
-                  {dateOnly(n.created)} · {n.expand?.instructor?.expand?.user?.name || 'Your instructor'}
+                  {dateOnly(n.created)} · {n.instructorName}
                 </p>
                 <p className="mt-1 text-sm text-ink">{n.remark}</p>
                 <div className="mt-2 flex flex-wrap gap-1">

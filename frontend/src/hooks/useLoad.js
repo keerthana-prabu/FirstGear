@@ -3,7 +3,7 @@
 // Every list page needs a loading state, an error state and a retry (UX rule 1).
 
 import { useCallback, useEffect, useState } from 'react';
-import { friendlyError } from '../lib/memberBApi';
+import { friendlyError } from '../borm/errors.js';
 
 export default function useLoad(loader, deps = []) {
   const [state, setState] = useState({ data: null, loading: true, error: '' });

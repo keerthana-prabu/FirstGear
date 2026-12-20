@@ -4,7 +4,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
-import { fetchMyEnrollment, fetchPayments, payBalance, friendlyError } from '../../lib/memberBApi';
+import { fetchMyEnrollment, payBalance } from '../../services/enrollmentService';
+import { fetchPayments } from '../../services/paymentService';
+import { friendlyError } from '../../borm/errors';
 import { money, dateTime } from '../../lib/bFormat';
 import { balanceDue } from '../../lib/paymentHelpers';
 

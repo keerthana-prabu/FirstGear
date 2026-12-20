@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Field from '../../components/shared/Field';
 import { inputClass } from '../../lib/bFormat';
-import { createEnquiry, friendlyError } from '../../lib/memberBApi';
+import { createEnquiry } from '../../services/enquiryService';
+import { friendlyError } from '../../borm/errors';
 
 const emptyForm = {
   name: '',
