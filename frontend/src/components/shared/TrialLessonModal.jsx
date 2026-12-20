@@ -1,8 +1,8 @@
 import { useState } from 'react'
 
 const TYPES = [
-  { id: 'car', label: 'Car (45 min)', mins: 45 },
-  { id: 'scooter', label: 'Scooter (30 min)', mins: 30 },
+  { id: 'car', label: 'Car (60 min)', mins: 60 },
+  { id: 'scooter', label: 'Scooter (60 min)', mins: 60 },
 ]
 
 // Possible start times in minutes from midnight (360 = 6:00 AM)

@@ -43,21 +43,32 @@ function InvoiceSheet({ payment }) {
           </div>
           <div className="text-right text-sm">
             <p className="font-semibold text-ink">Invoice {payment.invoice_no}</p>
-            <p className="text-muted">{dateTime(payment.paid_at)}</p>
+            <p className="text-muted">
+              {payment.status === 'pending'
+                ? 'PENDING CASH CONFIRMATION'
+                : payment.paid_at
+                  ? dateTime(payment.paid_at)
+                  : ''}
+            </p>
           </div>
         </div>
 
         <div className="my-4 text-sm text-ink">
           <p>Billed to: {currentUserName()}</p>
           <p className="text-muted">
-            {courseName ? `${courseName} · ` : ''}paid by {payment.method.toUpperCase()}
+            {courseName ? `${courseName} · ` : ''}
+            {payment.status === 'pending' ? 'cash pending confirmation' : `paid by ${String(payment.method || '').toUpperCase()}`}
+            {payment.reference ? ` · Ref: ${payment.reference}` : ''}
           </p>
+          {payment.receivedByName && (
+            <p className="text-xs text-muted">Received by: {payment.receivedByName}</p>
+          )}
         </div>
 
         <Row label="School fee (excluding GST)" value={lines.schoolFee} />
         <Row label={`GST (${Math.round(DEFAULT_GST_RATE * 100)}%)`} value={lines.gst} />
         <Row label="Government licence fee (no GST)" value={lines.govtFee} />
-        <Row label="Total paid" value={lines.total} bold />
+        <Row label={payment.status === 'pending' ? 'Total due (pending)' : 'Total paid'} value={lines.total} bold />
       </div>
 
       <div className="flex gap-3 print:hidden">

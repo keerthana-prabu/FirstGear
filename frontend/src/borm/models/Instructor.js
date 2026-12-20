@@ -7,7 +7,7 @@ export class Instructor extends BaseModel {
   static fields = {
     user: { type: 'relation', required: true },
     gender: { type: 'select', values: ['male', 'female'] },
-    shift: { type: 'select', values: ['morning', 'evening'] },
+    shift: { type: 'select', values: ['morning', 'evening', 'both'] },
     vehicle_types: { type: 'select', multiple: true, values: ['car', 'scooter'] },
     hourly_rate: { type: 'number' },
     active: { type: 'bool' },

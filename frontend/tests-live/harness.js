@@ -259,9 +259,9 @@ export function runSeedScript(ctx) {
 export async function fallbackSeed(ctx) {
   const token = ctx.superuserToken;
   const courses = [
-    { name: 'Two-Wheeler', vehicle_type: 'scooter', price: 3500, price_type: 'fixed', lessons_count: 10, lesson_minutes: 30, description: 'Scooter', includes: '10 lessons\nRoad signs' },
-    { name: 'Car Learner', vehicle_type: 'car', price: 7500, price_type: 'fixed', lessons_count: 20, lesson_minutes: 45, description: 'Car', includes: '20 lessons\nHome pick-up' },
-    { name: 'Car + Licence', vehicle_type: 'car', price: 10500, price_type: 'fixed', lessons_count: 20, lesson_minutes: 45, description: 'Car+Lic', includes: 'Everything\nRTO booking' },
+    { name: 'Two-Wheeler', vehicle_type: 'scooter', price: 3500, price_type: 'fixed', lessons_count: 10, lesson_minutes: 60, description: 'Scooter', includes: '10 lessons\nRoad signs' },
+    { name: 'Car Learner', vehicle_type: 'car', price: 7500, price_type: 'fixed', lessons_count: 20, lesson_minutes: 60, description: 'Car', includes: '20 lessons\nHome pick-up' },
+    { name: 'Car + Licence', vehicle_type: 'car', price: 10500, price_type: 'fixed', lessons_count: 20, lesson_minutes: 60, description: 'Car+Lic', includes: 'Everything\nRTO booking' },
     { name: 'Refresher', vehicle_type: 'car', price: 700, price_type: 'per_lesson', lessons_count: 0, lesson_minutes: 60, description: 'Refresher', includes: 'Pay per lesson' },
   ];
   for (const c of courses) {

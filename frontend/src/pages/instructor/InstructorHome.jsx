@@ -4,6 +4,7 @@ import Field from '../../components/shared/Field';
 import useLoad from '../../hooks/useLoad';
 import { fetchUpcomingInstructorLessons, completeLesson } from '../../services/instructorService';
 import { SKILL_LIST } from '../../lib/progressHelpers';
+import { SHIFT_LABELS } from '../../lib/constants';
 import { showTime } from '../../lib/timeFormat';
 import { badgeClass, inputClass } from '../../lib/bFormat';
 import { friendlyError } from '../../borm/errors';
@@ -58,6 +59,7 @@ export default function InstructorHome() {
         lessonId: completeTarget.id,
         outcome: 'completed',
         note,
+        completionNote: remark,
       });
       setNotice({
         type: 'success',
@@ -93,11 +95,18 @@ export default function InstructorHome() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4">
-      <div>
-        <h1 className="text-2xl font-bold text-ink">My schedule</h1>
-        <p className="text-sm text-muted">
-          Your lessons for the next 7 days
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-ink">My schedule</h1>
+          <p className="text-sm text-muted">
+            Your 1-hour lessons for the next 7 days
+          </p>
+        </div>
+        {data?.instructor?.shift && (
+          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            Assigned shift: {SHIFT_LABELS[data.instructor.shift] || data.instructor.shift}
+          </span>
+        )}
       </div>
 
       {notice && (

@@ -7,7 +7,7 @@ import useLoad from '../../hooks/useLoad';
 import { fetchMyEnrollment, payBalance } from '../../services/enrollmentService';
 import { fetchPayments } from '../../services/paymentService';
 import { friendlyError } from '../../borm/errors';
-import { money, dateTime } from '../../lib/bFormat';
+import { money, dateTime, badgeClass } from '../../lib/bFormat';
 import { balanceDue } from '../../lib/paymentHelpers';
 
 export default function Payments() {
@@ -27,7 +27,11 @@ export default function Payments() {
     setMessage('');
     try {
       const payment = await payBalance(data.enrollment.id, method);
-      setMessage(`Balance paid. Invoice ${payment.invoice_no} is ready.`);
+      if (payment.status === 'pending') {
+        setMessage(`Cash payment submitted (${payment.invoice_no}). It will be marked paid once an admin confirms receipt.`);
+      } else {
+        setMessage(`Balance paid. Invoice ${payment.invoice_no} is ready.`);
+      }
       reload();
     } catch (err) {
       setPayError(friendlyError(err));
@@ -77,8 +81,17 @@ export default function Payments() {
                   disabled={paying}
                   className="w-full rounded-lg bg-primary py-3 font-medium text-white hover:bg-primary-dark disabled:opacity-50"
                 >
-                  {paying ? 'Recording payment...' : `Pay balance ${money(due)}`}
+                  {paying
+                    ? 'Submitting...'
+                    : method === 'cash'
+                      ? `Submit cash payment ${money(due)} (pending confirmation)`
+                      : `Pay balance ${money(due)}`}
                 </button>
+                {method === 'cash' && (
+                  <p className="text-xs text-warning">
+                    Cash payments are only marked as Paid after authorized confirmation by an administrator.
+                  </p>
+                )}
               </div>
             )}
             {payError && <p className="mt-3 text-sm text-danger">{payError}</p>}
@@ -98,17 +111,31 @@ export default function Payments() {
             <p className="text-sm text-muted">No payments yet.</p>
           ) : (
             <ul className="divide-y divide-border">
-              {payments.map((p) => (
-                <li key={p.id} className="flex items-center justify-between py-3 text-sm">
-                  <div>
-                    <p className="font-medium text-ink">{money(p.amount)} · {p.method.toUpperCase()}</p>
-                    <p className="text-muted">{dateTime(p.paid_at)} · {p.invoice_no}</p>
-                  </div>
-                  <Link to={`/learner/invoice/${p.id}`} className="text-primary">
-                    Invoice
-                  </Link>
-                </li>
-              ))}
+              {payments.map((p) => {
+                const status = p.status || 'paid';
+                const statusLabel = status === 'pending' ? 'Pending confirmation' : status === 'cancelled' ? 'Cancelled' : 'Paid';
+                const statusTone = status === 'pending' ? 'warning' : status === 'cancelled' ? 'danger' : 'success';
+                return (
+                  <li key={p.id} className="flex items-center justify-between gap-2 py-3 text-sm">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium text-ink">{money(p.amount)} · {String(p.method || '').toUpperCase()}</p>
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${badgeClass[statusTone]}`}>
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted">
+                        {p.paid_at ? `${dateTime(p.paid_at)} · ` : 'Awaiting receipt · '}
+                        {p.invoice_no}
+                        {p.reference ? ` · Ref: ${p.reference}` : ''}
+                      </p>
+                    </div>
+                    <Link to={`/learner/invoice/${p.id}`} className="text-primary">
+                      Invoice
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

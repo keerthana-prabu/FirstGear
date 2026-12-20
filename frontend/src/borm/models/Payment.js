@@ -15,10 +15,15 @@ export class Payment extends BaseModel {
     govt_fee: { type: 'number' },
     invoice_no: { type: 'text' },
     paid_at: { type: 'date' },
+    status: { type: 'select', values: ['pending', 'paid', 'cancelled'] },
+    reference: { type: 'text' },
+    received_by: { type: 'relation' },
+    confirmed_at: { type: 'date' },
   };
 
   static relations = {
     enrollment: () => Enrollment,
     learner: () => User,
+    received_by: () => User,
   };
 }

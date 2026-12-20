@@ -30,6 +30,7 @@ export const NAV_BY_ROLE = {
     { label: 'Instructors', to: '/admin/instructors' },
     { label: 'Leave requests', to: '/admin/leave-requests' },
     { label: 'Vehicles', to: '/admin/vehicles' },
+    { label: 'Payments', to: '/admin/payments' },
     { label: 'Licence', to: '/admin/licence' },
   ],
 };

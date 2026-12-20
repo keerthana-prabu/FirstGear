@@ -14,3 +14,4 @@ export { LeaveRequest } from './LeaveRequest.js';
 export { LicenceRecord } from './LicenceRecord.js';
 export { VehicleLog } from './VehicleLog.js';
 export { Notification } from './Notification.js';
+export { ReassignmentRequest } from './ReassignmentRequest.js';

@@ -1,7 +1,17 @@
 // Pure Phase 7C helpers (CommonJS, no PocketBase globals).
 // Tested directly in Node via `npm run test:hooks`.
 
-const { DAY_START, DAY_END, SHIFTS, toMinutes, toHHMM, overlaps, isLeaveCoveringDate } = require('./schedule.js');
+const {
+  DAY_START,
+  DAY_END,
+  ONE_HOUR_MINUTES,
+  isWithinShift,
+  toMinutes,
+  toHHMM,
+  overlaps,
+  isLeaveCoveringDate,
+} = require('./schedule.js');
+const { INSTRUCTOR_OVERLAP_MESSAGE } = require('./validation.js');
 
 const REASSIGNABLE_STATUSES = new Set(['booked', 'needs_reschedule']);
 const ACTIVE_STATUSES = new Set(['booked', 'completed']);
@@ -32,11 +42,8 @@ function validateReassignRequest({ lesson, body, instructor, vehicle, existingLe
     return { ok: false, status: 400, message: 'start_time must be in HH:MM format.' };
   }
 
-  const origStart = toMinutes(lesson.start_time);
-  const origEnd = toMinutes(lesson.end_time);
-  const duration = Number.isFinite(origStart) && Number.isFinite(origEnd) && origEnd > origStart
-    ? origEnd - origStart
-    : (requiredVehicleType === 'scooter' ? 30 : 45);
+  // Every driving lesson must be exactly 1 hour (60 minutes).
+  const duration = ONE_HOUR_MINUTES;
   const endMins = startMins + duration;
 
   if (startMins < DAY_START || endMins > DAY_END) {
@@ -64,8 +71,7 @@ function validateReassignRequest({ lesson, body, instructor, vehicle, existingLe
     return { ok: false, status: 400, message: `Selected instructor does not teach ${vehicle.type} lessons.` };
   }
 
-  const shift = SHIFTS[instructor.shift];
-  if (!shift || startMins < shift.start || endMins > shift.end) {
+  if (!isWithinShift(instructor.shift, startMins, endMins)) {
     return { ok: false, status: 400, message: 'Selected time is outside the instructor\'s shift.' };
   }
 
@@ -83,10 +89,13 @@ function validateReassignRequest({ lesson, body, instructor, vehicle, existingLe
     if (!overlaps(startMins, endMins, exStart, exEnd)) continue;
 
     if (existing.instructor === instructor.id) {
-      return { ok: false, status: 409, code: 'slot_taken', message: 'Selected instructor already has an overlapping lesson.' };
+      return { ok: false, status: 409, code: 'slot_taken', message: INSTRUCTOR_OVERLAP_MESSAGE };
     }
     if (existing.vehicle === vehicle.id) {
       return { ok: false, status: 409, code: 'slot_taken', message: 'Selected vehicle already has an overlapping lesson.' };
+    }
+    if (lesson.learner && existing.learner === lesson.learner) {
+      return { ok: false, status: 409, code: 'slot_taken', message: 'The learner already has an overlapping lesson at this time.' };
     }
   }
 
@@ -111,14 +120,18 @@ function toSafeLearnerLesson(lessonObj, { instructorName, vehicleLabel, course }
     end_time: lessonObj.end_time,
     status: lessonObj.status,
     lesson_no: Number(lessonObj.lesson_no) || 0,
+    lesson_type: lessonObj.lesson_type || 'regular',
     instructor: lessonObj.instructor || '',
     instructorName: normStr(instructorName) || 'Your instructor',
     vehicle: vehicleLabel || '',
     pickup: Boolean(lessonObj.pickup),
     pickup_address: lessonObj.pickup ? (lessonObj.pickup_address || '') : '',
+    completion_note: lessonObj.completion_note || '',
+    completed_at: lessonObj.completed_at || '',
+    rescheduled_from: lessonObj.rescheduled_from || '',
     courseName: course ? course.name || '' : '',
     vehicleType: course ? course.vehicle_type || '' : '',
-    lessonMinutes: course ? Number(course.lesson_minutes) || 0 : 0,
+    lessonMinutes: ONE_HOUR_MINUTES,
   };
 }
 

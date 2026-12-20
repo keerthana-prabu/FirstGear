@@ -74,6 +74,7 @@ describe('phase7e computeAdminDashboardStats', () => {
       pendingLeaveRequests: 2,
       totalRevenue: 7500.5,
       totalPayments: 2,
+      pendingCashPayments: 0,
       outstandingBalance: 3750,
     });
   });

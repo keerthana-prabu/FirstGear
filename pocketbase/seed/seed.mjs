@@ -29,9 +29,9 @@ const COURSES = [
     price: 3500,
     price_type: 'fixed',
     lessons_count: 10,
-    lesson_minutes: 30,
+    lesson_minutes: 60,
     description: 'Learn to ride a scooter with confidence.',
-    includes: ['10 lessons of 30 min on a scooter', 'Road signs class'].join('\n'),
+    includes: ['10 lessons of 60 min on a scooter', 'Road signs class'].join('\n'),
   },
   {
     name: 'Car Learner',
@@ -39,10 +39,10 @@ const COURSES = [
     price: 7500,
     price_type: 'fixed',
     lessons_count: 20,
-    lesson_minutes: 45,
+    lesson_minutes: 60,
     description: 'Learn to drive a car in a dual-control vehicle.',
     includes: [
-      '20 lessons of 45 min in a dual-control car',
+      '20 lessons of 60 min in a dual-control car',
       'Home pick-up',
       'Theory classes',
       '4 simulator sessions',
@@ -54,7 +54,7 @@ const COURSES = [
     price: 10500,
     price_type: 'fixed',
     lessons_count: 20,
-    lesson_minutes: 45,
+    lesson_minutes: 60,
     description: 'Everything you need to learn and get your licence.',
     includes: [
       'Everything in Car Learner',

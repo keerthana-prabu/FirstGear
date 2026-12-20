@@ -10,6 +10,7 @@
 // ---------- 1. POST /api/fg/enrol ----------
 routerAdd('POST', '/api/fg/enrol', (e) => {
   const { computeGst, isValidPaymentMethod, resolveEnrolAmount } = require(`${__hooks}/lib/security.js`);
+  const { validateLearnerDob, isRefresherCourse, checkRefresherEligibility } = require(`${__hooks}/lib/validation.js`);
 
   const callerId = e.auth ? e.auth.id : '';
   if (!callerId) throw new UnauthorizedError('Please log in first.');
@@ -22,6 +23,21 @@ routerAdd('POST', '/api/fg/enrol', (e) => {
     throw new BadRequestError('Payment method must be upi, card, or cash.');
   }
 
+  // Load caller profile & licence record for age and refresher eligibility checks.
+  const profiles = e.app.findRecordsByFilter('learner_profiles', 'user = {:u}', '', 1, 0, { u: callerId });
+  const profileRec = profiles[0] || null;
+  const licences = e.app.findRecordsByFilter('licence_records', 'learner = {:u}', '-created', 1, 0, { u: callerId });
+  const licenceRec = licences[0] || null;
+
+  // Enforce 18+ minimum age rule on course enrolment.
+  const dobToCheck = (profileRec && profileRec.get('dob')) || e.auth.get('dob') || body.dob || '';
+  const ageCheck = validateLearnerDob(dobToCheck, new Date(), { required: true });
+  if (!ageCheck.ok) {
+    throw new BadRequestError(ageCheck.message, {
+      dob: new ValidationError('invalid_dob', ageCheck.message),
+    });
+  }
+
   let courseRec;
   try {
     courseRec = e.app.findRecordById('courses', courseId);
@@ -31,17 +47,38 @@ routerAdd('POST', '/api/fg/enrol', (e) => {
 
   const courseObj = {
     id: courseRec.id,
+    name: courseRec.get('name'),
     price: Number(courseRec.get('price')),
     price_type: courseRec.get('price_type'),
     lessons_count: Number(courseRec.get('lessons_count')) || 0,
   };
+
+  // Enforce Refresher valid licence requirement BEFORE amount/package error so ineligible users see the exact message.
+  if (isRefresherCourse(courseObj)) {
+    const refCheck = checkRefresherEligibility({
+      profile: profileRec
+        ? {
+            has_licence: Boolean(profileRec.get('has_licence')),
+            licence_number: profileRec.get('licence_number'),
+            licence_expiry: profileRec.get('licence_expiry'),
+          }
+        : null,
+      licenceRecord: licenceRec ? { test_result: licenceRec.get('test_result') } : null,
+      referenceDate: new Date(),
+    });
+    if (!refCheck.ok) {
+      throw new ForbiddenError(refCheck.message);
+    }
+  }
+
   const resolved = resolveEnrolAmount(courseObj, { plan: body.plan, amount: body.amount });
   if (!resolved.ok) {
     throw new BadRequestError(resolved.message);
   }
 
   const gstAmount = computeGst(resolved.amount);
-  const paidAt = new Date().toISOString();
+  const nowIso = new Date().toISOString();
+  const isCash = method === 'cash';
   const { allocateInvoiceNo } = require(`${__hooks}/lib/invoice.js`);
 
   let enrollmentRec;
@@ -66,12 +103,13 @@ routerAdd('POST', '/api/fg/enrol', (e) => {
     enrollmentRec = new Record(enrollCol);
     enrollmentRec.set('learner', callerId);
     enrollmentRec.set('course', courseRec.id);
-    enrollmentRec.set('status', 'active');
+    // Cash payments are NOT marked paid/active until an admin confirms receipt.
+    enrollmentRec.set('status', isCash ? 'pending_payment' : 'active');
     enrollmentRec.set('lessons_total', courseObj.lessons_count);
     enrollmentRec.set('lessons_used', 0);
     enrollmentRec.set('extra_lessons', 0);
     enrollmentRec.set('amount_total', resolved.total);
-    enrollmentRec.set('amount_paid', resolved.amount);
+    enrollmentRec.set('amount_paid', isCash ? 0 : resolved.amount);
     txApp.save(enrollmentRec);
 
     const paymentCol = txApp.findCollectionByNameOrId('payments');
@@ -81,11 +119,27 @@ routerAdd('POST', '/api/fg/enrol', (e) => {
     paymentRec.set('amount', resolved.amount);
     paymentRec.set('method', method);
     paymentRec.set('type', 'course');
+    paymentRec.set('status', isCash ? 'pending' : 'paid');
     paymentRec.set('gst_amount', gstAmount);
     paymentRec.set('govt_fee', 0);
     paymentRec.set('invoice_no', invoiceNo);
-    paymentRec.set('paid_at', paidAt);
+    paymentRec.set('paid_at', isCash ? '' : nowIso);
+    paymentRec.set('confirmed_at', isCash ? '' : nowIso);
     txApp.save(paymentRec);
+
+    if (isCash) {
+      const admins = txApp.findRecordsByFilter('users', 'role = "admin"', '', 50, 0);
+      const notifCol = txApp.findCollectionByNameOrId('notifications');
+      for (const admin of admins) {
+        const n = new Record(notifCol);
+        n.set('user', admin.id);
+        n.set('title', 'Pending cash payment');
+        n.set('body', `${e.auth.get('name') || 'A learner'} submitted a cash payment of ₹${resolved.amount} (${invoiceNo}) awaiting confirmation.`);
+        n.set('read', false);
+        n.set('link', '/admin/payments');
+        txApp.save(n);
+      }
+    }
   });
 
   return e.json(200, {
@@ -109,10 +163,13 @@ routerAdd('POST', '/api/fg/enrol', (e) => {
       amount: Number(paymentRec.get('amount')) || 0,
       method: paymentRec.get('method'),
       type: paymentRec.get('type'),
+      status: paymentRec.get('status'),
+      reference: paymentRec.get('reference') || '',
       gst_amount: Number(paymentRec.get('gst_amount')) || 0,
       govt_fee: Number(paymentRec.get('govt_fee')) || 0,
       invoice_no: paymentRec.get('invoice_no'),
       paid_at: paymentRec.get('paid_at'),
+      confirmed_at: paymentRec.get('confirmed_at') || '',
       created: paymentRec.get('created'),
       updated: paymentRec.get('updated'),
     },
@@ -161,8 +218,24 @@ routerAdd('POST', '/api/fg/pay-balance', (e) => {
       throw new BadRequestError('Nothing left to pay.');
     }
 
+    const isCash = method === 'cash';
+    if (isCash) {
+      const pendingExisting = txApp.findRecordsByFilter(
+        'payments',
+        'enrollment = {:enr} && method = "cash" && status = "pending"',
+        '',
+        1,
+        0,
+        { enr: enrollmentRec.id },
+      );
+      if (pendingExisting.length > 0) {
+        throw new BadRequestError('A cash payment is already pending confirmation for this enrolment.');
+      }
+    }
+
     const { allocateInvoiceNo } = require(`${__hooks}/lib/invoice.js`);
     const invoiceNo = allocateInvoiceNo(txApp, Record, new Date(), __hooks);
+    const nowIso = new Date().toISOString();
 
     const paymentCol = txApp.findCollectionByNameOrId('payments');
     paymentRec = new Record(paymentCol);
@@ -171,15 +244,31 @@ routerAdd('POST', '/api/fg/pay-balance', (e) => {
     paymentRec.set('amount', due);
     paymentRec.set('method', method);
     paymentRec.set('type', 'course');
+    paymentRec.set('status', isCash ? 'pending' : 'paid');
     paymentRec.set('gst_amount', computeGst(due));
     paymentRec.set('govt_fee', 0);
     paymentRec.set('invoice_no', invoiceNo);
-    paymentRec.set('paid_at', new Date().toISOString());
+    paymentRec.set('paid_at', isCash ? '' : nowIso);
+    paymentRec.set('confirmed_at', isCash ? '' : nowIso);
     txApp.save(paymentRec);
 
-    enrollmentRec.set('amount_paid', total);
-    enrollmentRec.set('status', 'active');
-    txApp.save(enrollmentRec);
+    if (isCash) {
+      const admins = txApp.findRecordsByFilter('users', 'role = "admin"', '', 50, 0);
+      const notifCol = txApp.findCollectionByNameOrId('notifications');
+      for (const admin of admins) {
+        const n = new Record(notifCol);
+        n.set('user', admin.id);
+        n.set('title', 'Pending cash payment');
+        n.set('body', `${e.auth.get('name') || 'A learner'} submitted a cash balance payment of ₹${due} (${invoiceNo}) awaiting confirmation.`);
+        n.set('read', false);
+        n.set('link', '/admin/payments');
+        txApp.save(n);
+      }
+    } else {
+      enrollmentRec.set('amount_paid', total);
+      enrollmentRec.set('status', 'active');
+      txApp.save(enrollmentRec);
+    }
   });
 
   return e.json(200, {
@@ -199,10 +288,13 @@ routerAdd('POST', '/api/fg/pay-balance', (e) => {
       amount: Number(paymentRec.get('amount')) || 0,
       method: paymentRec.get('method'),
       type: paymentRec.get('type'),
+      status: paymentRec.get('status'),
+      reference: paymentRec.get('reference') || '',
       gst_amount: Number(paymentRec.get('gst_amount')) || 0,
       govt_fee: Number(paymentRec.get('govt_fee')) || 0,
       invoice_no: paymentRec.get('invoice_no'),
       paid_at: paymentRec.get('paid_at'),
+      confirmed_at: paymentRec.get('confirmed_at') || '',
       created: paymentRec.get('created'),
       updated: paymentRec.get('updated'),
     },
@@ -217,10 +309,22 @@ onRecordCreateRequest((e) => {
   if (!e.auth) throw new UnauthorizedError('Please log in first.');
 
   const { validateProfileCreate } = require(`${__hooks}/lib/security.js`);
+  const { validateLearnerDob } = require(`${__hooks}/lib/validation.js`);
   const body = e.requestInfo().body || {};
   const check = validateProfileCreate({ body, authId: e.auth.id });
   if (!check.ok) {
     throw new ForbiddenError(check.message);
+  }
+
+  // Validate DOB if provided on profile create (cannot be future, invalid, or under 18).
+  const dobVal = e.record.get('dob') || body.dob || '';
+  if (String(dobVal).trim() !== '') {
+    const dobCheck = validateLearnerDob(dobVal, new Date(), { required: true });
+    if (!dobCheck.ok) {
+      throw new BadRequestError(dobCheck.message, {
+        dob: new ValidationError('invalid_dob', dobCheck.message),
+      });
+    }
   }
 
   // Always enforce safe server-side initial state.
@@ -239,8 +343,21 @@ onRecordUpdateRequest((e) => {
   if (!e.auth) throw new UnauthorizedError('Please log in first.');
 
   const { LEARNER_PROFILE_KYC_FILES, validateProfileUpdate } = require(`${__hooks}/lib/security.js`);
+  const { validateLearnerDob } = require(`${__hooks}/lib/validation.js`);
   const origRec = e.record.original();
   const body = e.requestInfo().body || {};
+
+  // Validate DOB if learner updates/sets it.
+  const nextDob = e.record.get('dob') || '';
+  const origDob = origRec.get('dob') || '';
+  if (String(nextDob).trim() !== '' && String(nextDob) !== String(origDob)) {
+    const dobCheck = validateLearnerDob(nextDob, new Date(), { required: true });
+    if (!dobCheck.ok) {
+      throw new BadRequestError(dobCheck.message, {
+        dob: new ValidationError('invalid_dob', dobCheck.message),
+      });
+    }
+  }
 
   const original = {
     user: origRec.get('user'),

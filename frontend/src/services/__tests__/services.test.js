@@ -315,6 +315,8 @@ describe('application services', () => {
     assert.deepEqual(next, {
       date: '2026-12-25',
       startTime: '7:15 AM',
+      endTime: '8:00 AM',
+      lessonType: 'regular',
       instructor: 'Meena',
       vehicle: 'Swift (MH12 AB 1234)',
       pickup: 'FC Road',
@@ -490,15 +492,21 @@ describe('application services', () => {
     assert.equal(schedule[0].absent, false);
     assert.deepEqual(schedule[0].lessons[0], {
       id: 'l1',
+      learnerId: '',
       learner: 'Asha',
+      isTrial: false,
+      lessonType: 'regular',
       date: '2026-12-22',
       startTime: '09:00',
+      endTime: '09:45',
       start: 540,
       end: 585,
       instructorId: 'i1',
       vehicleId: 'v1',
       vehicle: 'Swift (MH12 AB 1234)',
       status: 'booked',
+      completionNote: '',
+      reassignment: null,
     });
     assert.equal(schedule[1].name, 'Ravi');
     assert.equal(schedule[1].absent, true);

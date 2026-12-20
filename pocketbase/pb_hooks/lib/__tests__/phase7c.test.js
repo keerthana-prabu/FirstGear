@@ -37,7 +37,7 @@ describe('phase7c validateReassignRequest', () => {
       ok: true,
       date: '2026-12-25',
       start_time: '09:00',
-      end_time: '09:45',
+      end_time: '10:00',
       instructorId: 'i2',
       vehicleId: 'v2',
       nextStatus: 'booked',
@@ -74,6 +74,26 @@ describe('phase7c validateReassignRequest', () => {
     assert.equal(vehConflict.ok, false);
     assert.equal(vehConflict.code, 'slot_taken');
     assert.match(vehConflict.message, /vehicle/i);
+  });
+
+  it('allows instructor with both shifts in morning and evening slots', () => {
+    const instBoth = { id: 'i4', shift: 'both', vehicle_types: ['car'], active: true };
+    const morning = validateReassignRequest({
+      lesson: BASE_LESSON,
+      body: { instructor: 'i4', vehicle: 'v2', start_time: '07:00' },
+      instructor: instBoth,
+      vehicle: VEH_CAR_2,
+    });
+    const evening = validateReassignRequest({
+      lesson: BASE_LESSON,
+      body: { instructor: 'i4', vehicle: 'v2', start_time: '18:00' },
+      instructor: instBoth,
+      vehicle: VEH_CAR_2,
+    });
+    assert.equal(morning.ok, true);
+    assert.equal(morning.end_time, '08:00');
+    assert.equal(evening.ok, true);
+    assert.equal(evening.end_time, '19:00');
   });
 
   it('enforces shift, leave, vehicle type, dual control, and completed status checks', () => {

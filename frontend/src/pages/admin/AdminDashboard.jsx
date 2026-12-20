@@ -8,6 +8,7 @@ import {
   Clock,
   Car,
   Award,
+  Wallet,
 } from 'lucide-react';
 import PageState from '../../components/shared/PageState';
 import useLoad from '../../hooks/useLoad';
@@ -22,6 +23,7 @@ const QUICK_LINKS = [
   { label: 'Instructors', to: '/admin/instructors', desc: 'Add, edit, or toggle staff', icon: UserCheck },
   { label: 'Leave requests', to: '/admin/leave-requests', desc: 'Approve or reject staff leave', icon: Clock },
   { label: 'Vehicles', to: '/admin/vehicles', desc: 'Fleet status, expiry & logs', icon: Car },
+  { label: 'Payments', to: '/admin/payments', desc: 'Record & confirm cash payments', icon: Wallet },
   { label: 'Licence', to: '/admin/licence', desc: 'LL dates & test results', icon: Award },
 ];
 
@@ -87,7 +89,7 @@ export default function AdminDashboard() {
               label="Revenue recorded"
               value={money(stats.totalRevenue)}
               tone="success"
-              hint={`${stats.totalPayments} payment${stats.totalPayments === 1 ? '' : 's'} · ${money(stats.outstandingBalance)} due`}
+              hint={`${stats.totalPayments} paid · ${stats.pendingCashPayments || 0} cash pending · ${money(stats.outstandingBalance)} due`}
             />
           </div>
         )}

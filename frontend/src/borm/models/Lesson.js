@@ -33,6 +33,12 @@ export class Lesson extends BaseModel {
     },
     pickup: { type: 'bool' },
     pickup_address: { type: 'text' },
+    lesson_type: { type: 'select', values: ['regular', 'refresher', 'practice', 'trial'] },
+    completed_at: { type: 'date' },
+    completed_by: { type: 'relation' },
+    completion_note: { type: 'text' },
+    rescheduled_at: { type: 'date' },
+    rescheduled_from: { type: 'text' },
   };
 
   static relations = {
@@ -41,5 +47,6 @@ export class Lesson extends BaseModel {
     enquiry: () => Enquiry,
     instructor: () => Instructor,
     vehicle: () => Vehicle,
+    completed_by: () => User,
   };
 }

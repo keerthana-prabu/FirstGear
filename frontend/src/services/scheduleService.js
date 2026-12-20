@@ -4,7 +4,7 @@ import { Instructor, Lesson, LeaveRequest, bormApi } from '../borm/index.js';
 import { toMinutes, vehicleLabel, isLeaveCoveringDate } from '../lib/lessonHelpers.js';
 
 export async function fetchDaySchedule(date) {
-  const [instructors, lessons, leaves] = await Promise.all([
+  const [instructors, lessons, leaves, reassignRes] = await Promise.all([
     Instructor.findAll({
       where: { active: true },
       expand: ['user'],
@@ -17,7 +17,9 @@ export async function fetchDaySchedule(date) {
     LeaveRequest.findAll({
       where: { status: 'approved' },
     }),
+    bormApi.get('/api/fg/reassignment/by-date', { date }).catch(() => ({ byLesson: {} })),
   ]);
+  const reassignByLesson = reassignRes?.byLesson || {};
 
   return instructors
     .map((inst) => {
@@ -30,18 +32,31 @@ export async function fetchDaySchedule(date) {
           const trialName = l.getExpanded('enquiry')?.name;
           return {
             id: l.id,
+            learnerId: l.learner || '',
             learner: learnerName || (l.is_trial ? `${trialName || 'Guest'} (trial)` : 'Learner'),
+            isTrial: Boolean(l.is_trial),
+            lessonType: l.lesson_type || (l.is_trial ? 'trial' : 'regular'),
             date: l.date,
             startTime: l.start_time,
+            endTime: l.end_time,
             start: toMinutes(l.start_time),
             end: toMinutes(l.end_time),
             instructorId: l.instructor,
             vehicleId: l.vehicle,
             vehicle: vehicleLabel(l.getExpanded('vehicle')),
             status: l.status,
+            completionNote: l.completion_note || '',
+            reassignment: reassignByLesson[l.id] || null,
           };
         });
-      return { id: inst.id, name, absent, lessons: instLessons };
+      return {
+        id: inst.id,
+        name,
+        shift: inst.shift || 'morning',
+        vehicleTypes: inst.vehicle_types || [],
+        absent,
+        lessons: instLessons,
+      };
     })
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 }
@@ -83,4 +98,16 @@ export function reassignLesson({ lessonId, instructorId, vehicleId, date = '', s
   if (date) body.date = date;
   if (startTime) body.start_time = startTime;
   return bormApi.post('/api/fg/reassign-lesson', body);
+}
+
+export function proposeReassignment({ lessonId, instructorId, vehicleId = '', date = '', startTime = '', reason = '' }) {
+  const body = {
+    lesson: lessonId,
+    instructor: instructorId,
+  };
+  if (vehicleId) body.vehicle = vehicleId;
+  if (date) body.date = date;
+  if (startTime) body.start_time = startTime;
+  if (reason) body.reason = String(reason).trim();
+  return bormApi.post('/api/fg/reassignment/propose', body);
 }
