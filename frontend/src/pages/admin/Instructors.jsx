@@ -121,7 +121,12 @@ export default function Instructors() {
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold text-ink">Instructors</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-ink">Instructors</h1>
+          <p className="text-sm text-muted">
+            {instructors ? `Showing ${instructors.length} instructor${instructors.length === 1 ? '' : 's'}` : 'Manage driving instructors and shifts'}
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => setCreateForm({ ...emptyCreate })}

@@ -10,6 +10,7 @@ import { fetchLicence } from '../../services/licenceService';
 import { checkRefresherEligibility } from '../../lib/licenceHelpers';
 import {
   fetchAvailability,
+  fetchBookingInstructors,
   fetchMyLessonSummary,
   bookLesson,
   fetchMyWaitlist,
@@ -121,6 +122,7 @@ function BookBody({ enrollment, summary, profile, licence, initialType, onSummar
   const [date, setDate] = useState(days[0].value);
   const [gender, setGender] = useState('any');
   const [shiftFilter, setShiftFilter] = useState('all');
+  const [instructorId, setInstructorId] = useState('');
   const [pickup, setPickup] = useState(false);
   const [pickupAddress, setPickupAddress] = useState('');
   const [chosenSlot, setChosenSlot] = useState(null);
@@ -145,6 +147,11 @@ function BookBody({ enrollment, summary, profile, licence, initialType, onSummar
   const vehicleType = isStandalone ? vehicleChoice : (enrollment?.course?.vehicle_type || 'car');
   const isCar = vehicleType === 'car';
 
+  const instructorsList = useLoad(
+    () => (canFetchSlots ? fetchBookingInstructors({ vehicleType, gender }) : []),
+    [canFetchSlots, vehicleType, gender],
+  );
+
   const availability = useLoad(
     () =>
       canFetchSlots
@@ -153,11 +160,12 @@ function BookBody({ enrollment, summary, profile, licence, initialType, onSummar
             lessonType: isStandalone ? practiceKind : 'regular',
             vehicleType: isStandalone ? vehicleChoice : '',
             shift: shiftFilter,
+            instructorId,
             date,
             gender,
           })
         : null,
-    [isStandalone, enrollment?.id, canFetchSlots, practiceKind, vehicleChoice, shiftFilter, date, gender],
+    [isStandalone, enrollment?.id, canFetchSlots, practiceKind, vehicleChoice, shiftFilter, instructorId, date, gender],
   );
   const waitlist = useLoad(() => (canFetchSlots ? fetchMyWaitlist() : []), [canFetchSlots]);
 
@@ -429,17 +437,52 @@ function BookBody({ enrollment, summary, profile, licence, initialType, onSummar
           <div className="mt-4 space-y-3 rounded-xl bg-surface p-4 shadow-sm">
             <div className="flex flex-wrap gap-2">
               {GENDER_OPTIONS.map((option) => (
-                <Chip key={option.value} active={gender === option.value} onClick={() => setGender(option.value)}>
+                <Chip
+                  key={option.value}
+                  active={gender === option.value}
+                  onClick={() => {
+                    setGender(option.value);
+                    setInstructorId('');
+                    setChosenSlot(null);
+                  }}
+                >
                   {option.label}
                 </Chip>
               ))}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {SHIFT_OPTIONS.map((option) => (
-                <Chip key={option.value} active={shiftFilter === option.value} onClick={() => setShiftFilter(option.value)}>
+                <Chip
+                  key={option.value}
+                  active={shiftFilter === option.value}
+                  onClick={() => {
+                    setShiftFilter(option.value);
+                    setChosenSlot(null);
+                  }}
+                >
                   {option.label}
                 </Chip>
               ))}
+            </div>
+            <div className="max-w-xs">
+              <Field label="Instructor (optional)">
+                <select
+                  aria-label="Filter by instructor"
+                  className={inputClass}
+                  value={instructorId}
+                  onChange={(e) => {
+                    setInstructorId(e.target.value);
+                    setChosenSlot(null);
+                  }}
+                >
+                  <option value="">Any available instructor</option>
+                  {(instructorsList.data || []).map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.fullName} ({inst.shift === 'both' ? 'Morning & Evening' : inst.shift})
+                    </option>
+                  ))}
+                </select>
+              </Field>
             </div>
             {isCar && (
               <div className="space-y-2 pt-1">

@@ -8,6 +8,7 @@ import useAuth from '../../hooks/useAuth';
 import { getRoleHome } from '../../routes/navConfig';
 import { inputClass } from '../../lib/bFormat';
 import { loginErrorMessage } from '../../lib/authValidation';
+import loginBg from '../../assets/login-bg.jpg';
 
 function canRoleAccessPath(role, pathname) {
   if (!pathname || typeof pathname !== 'string') return false;
@@ -56,56 +57,65 @@ export default function Login() {
   }
 
   return (
-    <div className="mx-auto max-w-sm px-4 py-12">
-      <div className="rounded-xl bg-surface p-6 shadow">
-        <h1 className="text-2xl font-bold text-ink">Log in</h1>
-        <p className="mt-1 text-sm text-muted">Sign in to your FirstGear account.</p>
+    <div
+      className="relative flex min-h-screen w-full items-center overflow-hidden bg-[#38d3f2] bg-cover bg-right bg-no-repeat"
+      style={{ backgroundImage: `url(${loginBg})` }}
+    >
+      {/* Subtle tint on narrow mobile screens for clean contrast; transparent on desktop */}
+      <div className="pointer-events-none absolute inset-0 bg-[#38d3f2]/45 md:bg-transparent" aria-hidden="true" />
 
-        <form onSubmit={submit} className="mt-5 space-y-4" noValidate>
-          <Field label="Email">
-            <input
-              className={inputClass}
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </Field>
+      <div className="relative z-10 flex w-full justify-center px-5 py-10 sm:px-8 md:w-1/2 md:justify-center md:px-8 lg:px-14 xl:justify-start xl:pl-24">
+        <div className="w-full max-w-[390px] rounded-2xl bg-white/95 p-7 shadow-xl ring-1 ring-black/5 backdrop-blur-sm sm:p-8">
+          <div className="mb-1 text-sm font-bold tracking-wide text-primary">FirstGear</div>
+          <h1 className="text-2xl font-bold text-ink">Log in</h1>
+          <p className="mt-1 text-sm text-muted">Sign in to your FirstGear account.</p>
 
-          <Field label="Password">
-            <input
-              className={inputClass}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
+          <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
+            <Field label="Email">
+              <input
+                className={inputClass}
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </Field>
 
-          {error && <p className="text-sm text-danger">{error}</p>}
+            <Field label="Password">
+              <input
+                className={inputClass}
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Field>
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-lg bg-primary py-3 font-medium text-white hover:bg-primary-dark disabled:opacity-50"
-          >
-            {busy ? 'Logging in...' : 'Log in'}
-          </button>
-        </form>
+            {error && <p className="text-sm text-danger">{error}</p>}
 
-        <div className="mt-5 space-y-2 text-center text-sm text-muted">
-          <p>
-            New learner?{' '}
-            <Link to="/register" className="font-medium text-primary hover:underline">
-              Create an account
-            </Link>
-          </p>
-          <p>
-            Just browsing?{' '}
-            <Link to="/enquiry" className="font-medium text-primary hover:underline">
-              Send an enquiry
-            </Link>
-          </p>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-primary py-3 font-medium text-white transition hover:bg-primary-dark disabled:opacity-50"
+            >
+              {busy ? 'Logging in...' : 'Log in'}
+            </button>
+          </form>
+
+          <div className="mt-6 space-y-2 text-center text-sm text-muted">
+            <p>
+              New learner?{' '}
+              <Link to="/register" className="font-medium text-primary hover:underline">
+                Create an account
+              </Link>
+            </p>
+            <p>
+              Just browsing?{' '}
+              <Link to="/enquiry" className="font-medium text-primary hover:underline">
+                Send an enquiry
+              </Link>
+            </p>
+          </div>
         </div>
       </div>
     </div>
