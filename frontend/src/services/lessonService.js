@@ -34,6 +34,14 @@ export async function fetchNextLesson() {
   };
 }
 
+export async function fetchBookingInstructors({ vehicleType = '', gender = 'any' } = {}) {
+  const query = {};
+  if (vehicleType) query.vehicle_type = vehicleType;
+  if (gender && gender !== 'any') query.gender = gender;
+  const res = await bormApi.get('/api/fg/instructors', query);
+  return res?.items || [];
+}
+
 export function fetchAvailability({
   enrollmentId = '',
   lessonType = '',

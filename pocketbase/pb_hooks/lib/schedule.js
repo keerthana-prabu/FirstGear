@@ -102,6 +102,43 @@ function isActiveLesson(lesson) {
   return ACTIVE_LESSON_STATUSES.has(status);
 }
 
+// Single source of truth for instructor-specific 60-minute slot availability.
+// Checks active status, vehicle type, gender preference, approved leave, shift window,
+// and exact time-interval overlap (start < existingEnd && end > existingStart).
+function isInstructorSlotAvailable({
+  instructor,
+  date,
+  start,
+  end,
+  vehicleType = '',
+  genderPreference = 'any',
+  lessons = [],
+  leaves = [],
+  excludeLessonId = '',
+}) {
+  if (!instructor || !instructor.active) return false;
+  if (vehicleType) {
+    const types = Array.isArray(instructor.vehicle_types) ? instructor.vehicle_types : [];
+    if (!types.includes(vehicleType)) return false;
+  }
+  if (genderPreference !== 'any' && instructor.gender !== genderPreference) return false;
+
+  const targetDate = datePart(date);
+  if (leaves.some((lv) => lv.instructor === instructor.id && isLeaveCoveringDate(lv, targetDate))) {
+    return false;
+  }
+  if (!isWithinShift(instructor.shift, start, end)) return false;
+
+  const hasConflict = lessons.some((l) => {
+    if (!isActiveLesson(l)) return false;
+    if (excludeLessonId && l.id === excludeLessonId) return false;
+    if (datePart(l.date) !== targetDate) return false;
+    if (l.instructor !== instructor.id) return false;
+    return overlaps(start, end, toMinutes(l.start_time), toMinutes(l.end_time));
+  });
+  return !hasConflict;
+}
+
 function findFreeCombos({
   date,
   startTime,
@@ -126,8 +163,9 @@ function findFreeCombos({
   if (!matchesShiftFilter(start, end, shiftFilter)) return [];
   if (nowMinutesIfToday !== null && start <= nowMinutesIfToday) return [];
 
+  const targetDate = datePart(date);
   const activeLessons = lessons.filter(
-    (l) => l.date === date && isActiveLesson(l) && (!excludeLessonId || l.id !== excludeLessonId),
+    (l) => datePart(l.date) === targetDate && isActiveLesson(l) && (!excludeLessonId || l.id !== excludeLessonId),
   );
 
   // Prevent overlapping bookings for the same learner.
@@ -136,15 +174,18 @@ function findFreeCombos({
   }
 
   const freeInstructors = sortInstructors(instructors).filter((inst) => {
-    if (!inst.active) return false;
     if (instructorId && inst.id !== instructorId) return false;
-    const types = Array.isArray(inst.vehicle_types) ? inst.vehicle_types : [];
-    if (!types.includes(vehicleType)) return false;
-    if (genderPreference !== 'any' && inst.gender !== genderPreference) return false;
-    if (leaves.some((lv) => lv.instructor === inst.id && isLeaveCoveringDate(lv, date))) return false;
-
-    if (!isWithinShift(inst.shift, start, end)) return false;
-    return !activeLessons.some((l) => l.instructor === inst.id && overlaps(start, end, toMinutes(l.start_time), toMinutes(l.end_time)));
+    return isInstructorSlotAvailable({
+      instructor: inst,
+      date: targetDate,
+      start,
+      end,
+      vehicleType,
+      genderPreference,
+      lessons: activeLessons,
+      leaves,
+      excludeLessonId,
+    });
   });
 
   const freeVehicles = sortVehicles(vehicles).filter((v) => {
@@ -187,6 +228,16 @@ function buildSlots({
   if (!Number.isFinite(duration) || duration <= 0) return [];
 
   const slots = [];
+  // Tracks which intervals each instructor has ALREADY been displayed as available for,
+  // so the UI NEVER presents two overlapping green slots with the same instructor.
+  const displayedByInstructor = new Map();
+
+  function instructorAlreadyShownOverlap(instId, start, end) {
+    const shown = displayedByInstructor.get(instId);
+    if (!shown) return false;
+    return shown.some((win) => overlaps(start, end, win.start, win.end));
+  }
+
   for (let start = DAY_START; start + duration <= DAY_END; start += SLOT_STEP) {
     const end = start + duration;
 
@@ -217,15 +268,29 @@ function buildSlots({
     });
 
     if (combos.length > 0) {
+      // Choose an instructor who is genuinely free AND not already displayed on an overlapping green slot.
+      const chosen = combos.find((c) => !instructorAlreadyShownOverlap(c.instructorId, start, end)) || null;
+      if (!chosen) {
+        // Every free instructor for this 30-min-stepped slot is already shown on an overlapping
+        // green 60-min slot (e.g. 11:30-12:30 and 12:00-13:00 for the same instructor).
+        // Skip emitting a duplicate overlapping card so learners never see conflicting availability.
+        continue;
+      }
+
+      if (!displayedByInstructor.has(chosen.instructorId)) {
+        displayedByInstructor.set(chosen.instructorId, []);
+      }
+      displayedByInstructor.get(chosen.instructorId).push({ start, end });
+
       slots.push({
         start: toHHMM(start),
         end: toHHMM(end),
         shift: start < SHIFTS.morning.end ? 'morning' : 'evening',
         status: 'free',
-        instructorId: combos[0].instructorId,
-        instructorName: combos[0].instructorName,
-        instructorShift: combos[0].instructorShift,
-        vehicleId: combos[0].vehicleId,
+        instructorId: chosen.instructorId,
+        instructorName: chosen.instructorName,
+        instructorShift: chosen.instructorShift,
+        vehicleId: chosen.vehicleId,
       });
     } else {
       slots.push({
@@ -249,10 +314,11 @@ function classifyOverlap(newLesson, existingLessons = []) {
   const newStart = toMinutes(newLesson.start_time);
   const newEnd = toMinutes(newLesson.end_time);
   if (!Number.isFinite(newStart) || !Number.isFinite(newEnd)) return null;
+  const targetDate = datePart(newLesson.date);
 
   for (const existing of existingLessons) {
     if (!isActiveLesson(existing)) continue;
-    if (existing.date !== newLesson.date) continue;
+    if (datePart(existing.date) !== targetDate) continue;
     if (newLesson.id && existing.id === newLesson.id) continue;
 
     const exStart = toMinutes(existing.start_time);
@@ -285,8 +351,10 @@ module.exports = {
   SLOT_STEP,
   ONE_HOUR_MINUTES,
   SHIFTS,
+  datePart,
   isWithinShift,
   matchesShiftFilter,
+  isInstructorSlotAvailable,
   nowInIST,
   todayIST,
   toMinutes,

@@ -408,6 +408,7 @@ routerAdd('POST', '/api/fg/book-lesson', (e) => {
 // ---------- 2. POST /api/fg/cancel-lesson ----------
 routerAdd('POST', '/api/fg/cancel-lesson', (e) => {
   const { classifyCancellation, lessonsUsedAfterOutcome } = require(`${__hooks}/lib/workflows.js`);
+  const { ONE_HOUR_MINUTES, findFreeCombos } = require(`${__hooks}/lib/schedule.js`);
 
   const body = e.requestInfo().body || {};
   const lessonId = String(body.lesson || '').trim();
@@ -450,7 +451,8 @@ routerAdd('POST', '/api/fg/cancel-lesson', (e) => {
       txApp.save(enr);
     }
 
-    // Notify waiting waitlist learners for the freed slot's date, start_time, and vehicle type.
+    // Only promote waiting waitlist learners when a genuinely free instructor+vehicle exists
+    // (using the exact same findFreeCombos check as booking & availability).
     const vehicleId = lesson.get('vehicle');
     if (vehicleId) {
       let vehicleType = '';
@@ -460,26 +462,83 @@ routerAdd('POST', '/api/fg/cancel-lesson', (e) => {
         vehicleType = '';
       }
       if (vehicleType) {
-        const waiting = txApp.findRecordsByFilter(
-          'waitlist',
-          'date = {:date} && start_time = {:start} && vehicle_type = {:vtype} && status = "waiting"',
+        const lDate = lesson.get('date');
+        const lStart = lesson.get('start_time');
+        const rawInstructors = txApp.findRecordsByFilter('instructors', 'active = true', '', 500, 0);
+        const instructors = rawInstructors.map((inst) => ({
+          id: inst.id,
+          name: 'Instructor',
+          gender: inst.get('gender'),
+          shift: inst.get('shift'),
+          vehicle_types: inst.get('vehicle_types') || [],
+          active: Boolean(inst.get('active')),
+        }));
+        const rawVehicles = txApp.findRecordsByFilter('vehicles', 'status = "available"', '', 500, 0);
+        const vehicles = rawVehicles.map((v) => ({
+          id: v.id,
+          reg_no: v.get('reg_no'),
+          type: v.get('type'),
+          dual_control: Boolean(v.get('dual_control')),
+          status: v.get('status'),
+        }));
+        const rawDayLessons = txApp.findRecordsByFilter(
+          'lessons',
+          'date = {:date} && (status = "booked" || status = "completed")',
           '',
-          100,
+          1000,
           0,
-          { date: lesson.get('date'), start: lesson.get('start_time'), vtype: vehicleType },
+          { date: lDate },
         );
-        const notifCol = txApp.findCollectionByNameOrId('notifications');
-        for (const w of waiting) {
-          w.set('status', 'promoted');
-          txApp.save(w);
-          const n = new Record(notifCol);
-          n.set('user', w.get('learner'));
-          n.set('title', 'A slot opened up');
-          n.set('body', `A ${vehicleType} slot on ${lesson.get('date')} at ${lesson.get('start_time')} is now free.`);
-          n.set('read', false);
-          n.set('link', '/learner/book');
-          txApp.save(n);
-          notifiedWaitlist += 1;
+        const dayLessons = rawDayLessons.map((l) => ({
+          id: l.id,
+          date: l.get('date'),
+          start_time: l.get('start_time'),
+          end_time: l.get('end_time'),
+          instructor: l.get('instructor'),
+          vehicle: l.get('vehicle'),
+          learner: l.get('learner'),
+          status: l.get('status'),
+        }));
+        const rawLeaves = txApp.findRecordsByFilter('leave_requests', 'status = "approved"', '', 500, 0);
+        const leaves = rawLeaves.map((lv) => ({
+          id: lv.id,
+          instructor: lv.get('instructor'),
+          from_date: lv.get('from_date'),
+          to_date: lv.get('to_date'),
+          status: lv.get('status'),
+        }));
+        const freeCombos = findFreeCombos({
+          date: lDate,
+          startTime: lStart,
+          lessonMinutes: ONE_HOUR_MINUTES,
+          vehicleType,
+          instructors,
+          vehicles,
+          lessons: dayLessons,
+          leaves,
+        });
+        if (freeCombos.length > 0) {
+          const waiting = txApp.findRecordsByFilter(
+            'waitlist',
+            'date = {:date} && start_time = {:start} && vehicle_type = {:vtype} && status = "waiting"',
+            '',
+            100,
+            0,
+            { date: lDate, start: lStart, vtype: vehicleType },
+          );
+          const notifCol = txApp.findCollectionByNameOrId('notifications');
+          for (const w of waiting) {
+            w.set('status', 'promoted');
+            txApp.save(w);
+            const n = new Record(notifCol);
+            n.set('user', w.get('learner'));
+            n.set('title', 'A slot opened up');
+            n.set('body', `A ${vehicleType} slot on ${lDate} at ${lStart} is now free.`);
+            n.set('read', false);
+            n.set('link', '/learner/book');
+            txApp.save(n);
+            notifiedWaitlist += 1;
+          }
         }
       }
     }

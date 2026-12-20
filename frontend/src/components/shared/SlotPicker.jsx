@@ -39,6 +39,7 @@ function SlotPicker({ slots, onSelectFree, onJoinWaitlist, waitlistedStarts }) {
             className="rounded-xl border border-border bg-background p-3 opacity-80"
           >
             <div className="text-sm font-semibold text-muted">{label}</div>
+            <div className="mt-0.5 text-[11px] font-medium text-muted">Unavailable</div>
             {onJoinWaitlist ? (
               onWaitlist ? (
                 <div className="mt-2 w-full rounded-lg border border-border bg-surface px-2 py-1 text-center text-xs font-medium text-muted">
@@ -53,9 +54,7 @@ function SlotPicker({ slots, onSelectFree, onJoinWaitlist, waitlistedStarts }) {
                   Join waitlist
                 </button>
               )
-            ) : (
-              <div className="mt-2 text-xs font-medium text-muted">Taken</div>
-            )}
+            ) : null}
           </div>
         );
       })}

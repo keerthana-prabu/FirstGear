@@ -3,6 +3,40 @@
 // PocketBase v0.23+ JSVM hooks for lesson availability and overlap prevention.
 // Each handler runs in an isolated scope, so require() is called inside each handler.
 
+// Safe instructor directory for learner booking filters (zero email/phone/PII).
+routerAdd('GET', '/api/fg/instructors', (e) => {
+  const { firstName } = require(`${__hooks}/lib/schedule.js`);
+  const vehicleType = String(e.request.url.query().get('vehicle_type') || '').trim();
+  const gender = String(e.request.url.query().get('gender') || 'any').trim();
+
+  const rawInstructors = e.app.findRecordsByFilter('instructors', 'active = true', '', 500, 0);
+  const items = [];
+  for (const inst of rawInstructors) {
+    const types = inst.get('vehicle_types') || [];
+    if (vehicleType && !types.includes(vehicleType)) continue;
+    if (gender && gender !== 'any' && inst.get('gender') !== gender) continue;
+
+    let name = 'Instructor';
+    try {
+      const userRec = e.app.findRecordById('users', inst.get('user'));
+      name = userRec.get('name') || 'Instructor';
+    } catch {
+      name = 'Instructor';
+    }
+    items.push({
+      id: inst.id,
+      name: firstName(name),
+      fullName: name,
+      gender: inst.get('gender'),
+      shift: inst.get('shift'),
+      vehicle_types: types,
+    });
+  }
+
+  items.sort((a, b) => a.fullName.localeCompare(b.fullName, 'en', { sensitivity: 'base' }));
+  return e.json(200, { items });
+}, $apis.requireAuth());
+
 routerAdd('GET', '/api/fg/availability', (e) => {
   const { ONE_HOUR_MINUTES, todayIST, nowInIST, buildSlots } = require(`${__hooks}/lib/schedule.js`);
   const { isRefresherCourse, checkRefresherEligibility } = require(`${__hooks}/lib/validation.js`);

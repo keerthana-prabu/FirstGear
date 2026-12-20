@@ -17,7 +17,7 @@ const FILTERS = ['pending', 'verified', 'rejected', ''];
 const TONE = { pending: 'warning', verified: 'success', rejected: 'danger' };
 
 export default function Learners() {
-  const [statusFilter, setStatusFilter] = useState('pending');
+  const [statusFilter, setStatusFilter] = useState('');
   const { data: profiles, loading, error, reload } = useLoad(
     () => fetchLearnerProfiles(statusFilter),
     [statusFilter],
@@ -136,7 +136,10 @@ export default function Learners() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-ink">Learners</h1>
-          <p className="text-sm text-muted">Review KYC documents and manage linked parent accounts</p>
+          <p className="text-sm text-muted">
+            Review KYC documents and manage linked parent accounts
+            {profiles ? ` · Showing ${profiles.length} learner${profiles.length === 1 ? '' : 's'}` : ''}
+          </p>
         </div>
         <select
           aria-label="Filter learners by verification status"

@@ -145,13 +145,14 @@ describe('buildSlots', () => {
       ...base,
       lessons: [{ id: 'l1', date: '2026-12-22', start_time: '06:00', end_time: '06:45', instructor: 'i1', vehicle: 'v1', status: 'booked' }],
     });
-    // Meena and v1 are busy at 06:00, so Ravi + v2 should be selected.
+    // At 06:00 Meena is busy so Ravi + v2 gets 06:00-06:45.
     assert.equal(busyMeena[0].status, 'free');
     assert.equal(busyMeena[0].instructorId, 'i2');
     assert.equal(busyMeena[0].vehicleId, 'v2');
 
-    // Only one overlapping lesson takes out 06:00 and 06:30 for Meena+v1, leaving 06:30 busy too.
-    assert.equal(busyMeena.find((s) => s.start === '06:30').instructorId, 'i2');
+    // Overlapping 06:30 slot must NOT double-show Ravi (either skipped or assigned to another free instructor).
+    const at0630 = busyMeena.find((s) => s.start === '06:30');
+    assert.ok(!at0630 || at0630.instructorId !== 'i2');
 
     // If both vehicles are busy at 06:00, slot is taken.
     const allVehiclesBusy = buildSlots({
@@ -167,5 +168,114 @@ describe('buildSlots', () => {
   it('omits past slots on today (IST)', () => {
     const slots = buildSlots({ ...base, nowMinutesIfToday: 600 }); // 10:00
     assert.equal(slots[0].start, '10:30');
+  });
+
+  it('never displays overlapping free slots for the same instructor (Aadhya 11:30-12:30 & Diya scenario)', () => {
+    const aadhya = { id: 'aadhya', name: 'Aadhya', gender: 'female', shift: 'both', vehicle_types: ['car'], active: true };
+    const diya = { id: 'diya', name: 'Diya', gender: 'female', shift: 'both', vehicle_types: ['car'], active: true };
+    const cars = [
+      { id: 'c1', reg_no: 'MH12 AB 1111', type: 'car', dual_control: true, status: 'available' },
+      { id: 'c2', reg_no: 'MH12 CD 2222', type: 'car', dual_control: true, status: 'available' },
+    ];
+
+    // 1. Even with NO bookings yet, no instructor is ever displayed on two overlapping free slots.
+    const emptySlots = buildSlots({
+      date: '2026-12-25',
+      lessonMinutes: 60,
+      vehicleType: 'car',
+      instructors: [aadhya, diya],
+      vehicles: cars,
+      lessons: [],
+      leaves: [],
+    });
+    const freeEmpty = emptySlots.filter((s) => s.status === 'free');
+    for (let i = 0; i < freeEmpty.length; i++) {
+      for (let j = i + 1; j < freeEmpty.length; j++) {
+        if (freeEmpty[i].instructorId === freeEmpty[j].instructorId) {
+          assert.equal(
+            overlaps(
+              toMinutes(freeEmpty[i].start),
+              toMinutes(freeEmpty[i].end),
+              toMinutes(freeEmpty[j].start),
+              toMinutes(freeEmpty[j].end),
+            ),
+            false,
+            `Instructor ${freeEmpty[i].instructorName} shown on overlapping slots ${freeEmpty[i].start}-${freeEmpty[i].end} and ${freeEmpty[j].start}-${freeEmpty[j].end}`,
+          );
+        }
+      }
+    }
+
+    // 2. When Aadhya is booked 11:30-12:30 (single-instructor view matching exact user table):
+    const aadhyaBooked = [{
+      id: 'l1',
+      date: '2026-12-25',
+      start_time: '11:30',
+      end_time: '12:30',
+      instructor: 'aadhya',
+      vehicle: 'c1',
+      status: 'booked',
+    }];
+    const aadhyaOnly = buildSlots({
+      date: '2026-12-25',
+      lessonMinutes: 60,
+      vehicleType: 'car',
+      instructorId: 'aadhya',
+      instructors: [aadhya, diya],
+      vehicles: cars,
+      lessons: aadhyaBooked,
+      leaves: [],
+    });
+    assert.equal(aadhyaOnly.find((s) => s.start === '11:00').status, 'taken');
+    assert.equal(aadhyaOnly.find((s) => s.start === '11:30').status, 'taken');
+    assert.equal(aadhyaOnly.find((s) => s.start === '12:00').status, 'taken');
+    assert.equal(aadhyaOnly.find((s) => s.start === '12:30').status, 'free');
+    assert.equal(aadhyaOnly.find((s) => s.start === '12:30').instructorName, 'Aadhya');
+    assert.equal(aadhyaOnly.find((s) => s.start === '13:00'), undefined, '13:00-14:00 overlaps 12:30-13:30 for Aadhya');
+    assert.equal(aadhyaOnly.find((s) => s.start === '13:30').status, 'free');
+    assert.equal(aadhyaOnly.find((s) => s.start === '13:30').instructorName, 'Aadhya');
+
+    // 3. With Any Instructor view, Aadhya is NEVER shown at 11:00, 11:30, or 12:00, while Diya IS offered!
+    const anyView = buildSlots({
+      date: '2026-12-25',
+      lessonMinutes: 60,
+      vehicleType: 'car',
+      instructors: [aadhya, diya],
+      vehicles: cars,
+      lessons: aadhyaBooked,
+      leaves: [],
+    });
+    for (const s of anyView.filter((x) => x.status === 'free')) {
+      if (s.instructorId === 'aadhya') {
+        assert.equal(
+          overlaps(toMinutes(s.start), toMinutes(s.end), toMinutes('11:30'), toMinutes('12:30')),
+          false,
+          `Aadhya must never be offered on overlapping slot ${s.start}-${s.end}`,
+        );
+      }
+    }
+    // No instructor may ever appear on two overlapping free slots across the entire day.
+    const freeAny = anyView.filter((x) => x.status === 'free');
+    for (let i = 0; i < freeAny.length; i++) {
+      for (let j = i + 1; j < freeAny.length; j++) {
+        if (freeAny[i].instructorId === freeAny[j].instructorId) {
+          assert.equal(
+            overlaps(
+              toMinutes(freeAny[i].start),
+              toMinutes(freeAny[i].end),
+              toMinutes(freeAny[j].start),
+              toMinutes(freeAny[j].end),
+            ),
+            false,
+            `Instructor ${freeAny[i].instructorName} overlapped self: ${freeAny[i].start}-${freeAny[i].end} vs ${freeAny[j].start}-${freeAny[j].end}`,
+          );
+        }
+      }
+    }
+    // Diya is genuinely free during Aadhya's 11:30-12:30 booking and is offered instead.
+    assert.ok(
+      freeAny.some((s) => s.instructorId === 'diya' && overlaps(toMinutes(s.start), toMinutes(s.end), toMinutes('11:30'), toMinutes('12:30'))),
+      'Diya should be offered as an available alternative while Aadhya is booked 11:30-12:30',
+    );
   });
 });

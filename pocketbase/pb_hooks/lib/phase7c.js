@@ -5,7 +5,9 @@ const {
   DAY_START,
   DAY_END,
   ONE_HOUR_MINUTES,
+  datePart,
   isWithinShift,
+  isInstructorSlotAvailable,
   toMinutes,
   toHHMM,
   overlaps,
@@ -66,31 +68,39 @@ function validateReassignRequest({ lesson, body, instructor, vehicle, existingLe
     return { ok: false, status: 400, message: 'Car lessons require a dual-control vehicle.' };
   }
 
-  const instTypes = Array.isArray(instructor.vehicle_types) ? instructor.vehicle_types : [];
-  if (vehicle.type && !instTypes.includes(vehicle.type)) {
-    return { ok: false, status: 400, message: `Selected instructor does not teach ${vehicle.type} lessons.` };
-  }
-
-  if (!isWithinShift(instructor.shift, startMins, endMins)) {
-    return { ok: false, status: 400, message: 'Selected time is outside the instructor\'s shift.' };
-  }
-
-  if (leaves.some((lv) => lv.instructor === instructor.id && isLeaveCoveringDate(lv, targetDate))) {
-    return { ok: false, status: 400, message: 'Selected instructor is on approved leave for that date.' };
+  if (!isInstructorSlotAvailable({
+    instructor,
+    date: targetDate,
+    start: startMins,
+    end: endMins,
+    vehicleType: vehicle.type,
+    lessons: existingLessons,
+    leaves,
+    excludeLessonId: lesson.id,
+  })) {
+    // Emit the specific reason for better UX while using the unified availability check.
+    const instTypes = Array.isArray(instructor.vehicle_types) ? instructor.vehicle_types : [];
+    if (vehicle.type && !instTypes.includes(vehicle.type)) {
+      return { ok: false, status: 400, message: `Selected instructor does not teach ${vehicle.type} lessons.` };
+    }
+    if (!isWithinShift(instructor.shift, startMins, endMins)) {
+      return { ok: false, status: 400, message: 'Selected time is outside the instructor\'s shift.' };
+    }
+    if (leaves.some((lv) => lv.instructor === instructor.id && isLeaveCoveringDate(lv, targetDate))) {
+      return { ok: false, status: 400, message: 'Selected instructor is on approved leave for that date.' };
+    }
+    return { ok: false, status: 409, code: 'slot_taken', message: INSTRUCTOR_OVERLAP_MESSAGE };
   }
 
   for (const existing of existingLessons) {
     if (existing.id === lesson.id) continue;
-    if (existing.date !== targetDate) continue;
+    if (datePart(existing.date) !== targetDate) continue;
     if (!ACTIVE_STATUSES.has(existing.status || 'booked')) continue;
 
     const exStart = toMinutes(existing.start_time);
     const exEnd = toMinutes(existing.end_time);
     if (!overlaps(startMins, endMins, exStart, exEnd)) continue;
 
-    if (existing.instructor === instructor.id) {
-      return { ok: false, status: 409, code: 'slot_taken', message: INSTRUCTOR_OVERLAP_MESSAGE };
-    }
     if (existing.vehicle === vehicle.id) {
       return { ok: false, status: 409, code: 'slot_taken', message: 'Selected vehicle already has an overlapping lesson.' };
     }
